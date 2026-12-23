@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://xmlns.jcp.org/xml/ns/javaee" version="3.1">
+    <display-name>在线交流系统</display-name>
+    <welcome-file-list><welcome-file>loginForm.jsp</welcome-file></welcome-file-list>
+    <session-config><session-timeout>30</session-timeout></session-config>
+</web-app>
