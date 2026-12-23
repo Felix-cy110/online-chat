@@ -131,7 +131,26 @@ iframe { display: block; width: 100%; border: none; height: clamp(270px, 52vh, 4
 #mentions [role="option"]:first-child { color: var(--blue); font-weight: bold; }
 #mentions [role="option"]:hover { background: var(--tint); }
 #mentions [aria-selected="true"] { color: var(--blue); background: #e1effb; }
-.frame-page { background: white; padding: 8px 18px; overflow-wrap: anywhere; }
+.frame-page { background: white; padding: 8px 18px; overflow-wrap: anywhere; overflow-anchor: none; }
+.history-control[hidden] { display: none; }
+.history-control {
+    display: flex;
+    margin: 0 auto;
+    height: 30px;
+    font-size: 13px;
+    padding: 0 12px;
+    color: var(--blue);
+    background: var(--tint);
+    border-color: var(--line);
+}
+.history-control:hover { background: #e1effb; }
+#latest {
+    position: fixed;
+    right: 16px;
+    bottom: 10px;
+    border-radius: 16px;
+    box-shadow: 0 2px 6px #1d48641a;
+}
 .message-row { display: grid; grid-template-columns: 48px 1fr; align-items: baseline; padding: 7px 0; }
 .message-row time, .online-user small, .user-total { font-size: 13px; color: var(--muted); }
 .message-row time { font-variant-numeric: tabular-nums; }

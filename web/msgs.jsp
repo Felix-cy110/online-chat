@@ -61,9 +61,9 @@
     Pattern mention = Pattern.compile("(?<!\\S)@(?:全体成员|" + myName + ")(?=\\s|$)");
     DateTimeFormatter timeFormat = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()); %>
 <% if (!fragment) { %>
-<button type="button" id="older" class="history-control" <%= batch.hasOlder ? "" : "hidden" %>>向上滚动或点击加载更早消息</button>
+<button type="button" id="older" class="history-control" <%= batch.firstId > batch.oldestId ? "" : "hidden" %>>向上滚动或点击加载更早消息</button>
 <% } %>
-<section id="messages" aria-label="聊天消息" data-older="<%= batch.hasOlder %>" data-newer="<%= batch.hasNewer %>">
+<section id="messages" aria-label="聊天消息" data-oldest="<%= batch.oldestId %>" data-newer="<%= batch.hasNewer %>">
     <% if (!fragment && batch.messages.isEmpty()) { %><p class="empty-state">暂无聊天消息</p><% } %>
     <% for (ChatMessage message : batch.messages) {
         String text = escape(message.getText());
