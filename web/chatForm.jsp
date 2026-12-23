@@ -11,7 +11,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>聊天室 · 在线交流系统</title>
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=campus1">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=mentions1">
+    <script defer src="${pageContext.request.contextPath}/assets/mentions.js"></script>
 </head>
 <body class="chat-page">
 <main class="chat-shell">
@@ -22,7 +23,7 @@
     </header>
     <div class="chat-layout">
         <section class="conversation-panel">
-            <h2>聊天消息<small>每 10 秒刷新</small></h2>
+            <h2>聊天消息<small>上滑查看历史消息 · 每 10 秒更新</small></h2>
             <iframe src="${pageContext.request.contextPath}/msgs.jsp?view=messages" title="聊天消息"></iframe>
         </section>
         <aside class="online-panel">
@@ -30,7 +31,12 @@
             <iframe src="${pageContext.request.contextPath}/msgs.jsp?view=users" title="当前在线用户"></iframe>
         </aside>
         <form class="composer" action="${pageContext.request.contextPath}/chatAction" method="post">
-            <input aria-label="输入聊天信息" name="msg" maxlength="500" placeholder="输入消息，按回车发送" autocomplete="off" required autofocus>
+            <div class="message-input">
+                <div id="mentions" role="listbox" aria-label="选择要提及的成员" hidden></div>
+                <input aria-label="输入聊天信息" name="msg" maxlength="500" placeholder="输入消息，@ 提及成员，回车发送"
+                       role="combobox" aria-autocomplete="list" aria-controls="mentions" aria-expanded="false"
+                       autocomplete="off" required autofocus>
+            </div>
             <button type="submit">发送</button>
         </form>
     </div>

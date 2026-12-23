@@ -101,17 +101,61 @@ iframe { display: block; width: 100%; border: none; height: clamp(270px, 52vh, 4
 .online-panel iframe { flex: auto; }
 .composer { gap: 12px; padding: 16px; }
 .composer button { min-width: 90px; }
+.message-input { flex: 1; min-width: 0; position: relative; }
+.message-input input { display: block; }
+#mentions {
+    position: absolute;
+    z-index: 1;
+    bottom: calc(100% + 6px);
+    width: min(100%, 320px);
+    max-height: min(280px, 42vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 4px;
+    border: 1px solid #b7ccde;
+    border-radius: 6px;
+    background: white;
+    box-shadow: 0 4px 14px #1d486421;
+}
+#mentions [role="option"]:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 10px;
+    cursor: pointer;
+    border-radius: 4px;
+    overflow-wrap: anywhere;
+}
+#mentions small { color: var(--muted); }
+#mentions [role="option"]:first-child { color: var(--blue); font-weight: bold; }
+#mentions [role="option"]:hover { background: var(--tint); }
+#mentions [aria-selected="true"] { color: var(--blue); background: #e1effb; }
 .frame-page { background: white; padding: 8px 18px; overflow-wrap: anywhere; }
 .message-row { display: grid; grid-template-columns: 48px 1fr; align-items: baseline; padding: 7px 0; }
 .message-row time, .online-user small, .user-total { font-size: 13px; color: var(--muted); }
 .message-row time { font-variant-numeric: tabular-nums; }
-.message-row strong { color: var(--blue); }
+.mention-user {
+    display: inline;
+    justify-self: start;
+    background: none;
+    color: var(--blue);
+    border: none;
+    height: auto;
+    padding: 0;
+    font-weight: bold;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.mention-user:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
 .message-row span { white-space: pre-wrap; }
+.message-row mark { color: #164f85; background: #e1effb; border-radius: 3px; }
 .system-message, .empty-state { color: var(--muted); font-size: 14px; }
 .user-total { padding: 5px 0; }
 .online-user { display: grid; grid-template-columns: 8px 1fr; column-gap: 9px; padding: 9px 0; border-top: 1px solid #e7eff6; }
 .online-user::before { content: ""; margin-top: 8px; height: 8px; border-radius: 50%; background: #31906e; }
-.online-user strong { font-weight: 500; }
+.online-user .mention-user { font-weight: 500; }
 .online-user small { grid-column: 2; }
 
 @media (max-width: 640px) {
