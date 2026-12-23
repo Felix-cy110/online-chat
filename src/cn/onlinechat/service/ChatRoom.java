@@ -58,6 +58,13 @@ public class ChatRoom {
         return customer;
     }
 
+    public synchronized void updateProfile(String sessionId, Customer customer) {
+        Customer existing = member(sessionId);
+        if (!existing.getAccount().equals(customer.getAccount())) throw new IllegalStateException("用户不匹配");
+        if (!existing.getName().equals(customer.getName())) likeVersion++;
+        online.put(sessionId, customer);
+    }
+
     public ChatMessage.Quote quote(int id) throws SQLException {
         return dao.quote(id);
     }

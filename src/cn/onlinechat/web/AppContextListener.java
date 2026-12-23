@@ -44,6 +44,9 @@ public class AppContextListener implements ServletContextListener {
             String jdbcUrl = "jdbc:ucanaccess://" + databaseFile.getAbsolutePath();
             try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
                 createIfMissing(connection, "T_CUSTOMER", "CREATE TABLE T_CUSTOMER (ACCOUNT TEXT(40) NOT NULL, [PASSWORD] TEXT(40) NOT NULL, CNAME TEXT(40) NOT NULL, CONSTRAINT PK_T_CUSTOMER PRIMARY KEY (ACCOUNT))");
+                createIfMissing(connection, "T_PROFILE", "CREATE TABLE T_PROFILE (ACCOUNT TEXT(40) NOT NULL, "
+                        + "BIO MEMO, DEPARTMENT TEXT(60), PHONE TEXT(40), EMAIL TEXT(100), "
+                        + "CONSTRAINT PK_T_PROFILE PRIMARY KEY (ACCOUNT))");
                 createIfMissing(connection, "T_MESSAGE", "CREATE TABLE T_MESSAGE (MSG_ID LONG NOT NULL, "
                         + "SENDER_ACCOUNT TEXT(40) NOT NULL, SENDER_NAME TEXT(40) NOT NULL, "
                         + "MSG_BODY MEMO NOT NULL, SENT_AT DATETIME NOT NULL, CONSTRAINT PK_T_MESSAGE PRIMARY KEY (MSG_ID))");

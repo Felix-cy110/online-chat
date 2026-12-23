@@ -86,7 +86,7 @@ dialog { color: inherit; width: min(330px, 90%); padding: 24px; text-align: cent
 dialog::backdrop { background: #16365352; }
 dialog button { margin-top: 18px; min-width: 96px; }
 
-.chat-page, .frame-page {
+.chat-page, .frame-page, .profile-page {
     --ink: #1f2329;
     --blue: #2864df;
     --line: #e4e6eb;
@@ -353,7 +353,9 @@ iframe { display: block; border: none; width: 100%; height: 100%; min-height: 0;
     font-size: 13px;
 }
 .mention-user:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
-.sender .avatar { position: absolute; left: -50px; top: 0; }
+.profile-trigger, .profile-trigger:hover { border: 0; border-radius: 50%; background: transparent; padding: 0; height: auto; flex: none; }
+.profile-trigger:hover { box-shadow: 0 0 0 3px #e0eaff; }
+.sender .profile-trigger { position: absolute; left: -50px; top: 0; }
 .bubble {
     position: relative;
     width: fit-content;
@@ -451,9 +453,110 @@ iframe { display: block; border: none; width: 100%; height: 100%; min-height: 0;
     border-radius: 50%;
     border: 2px solid white;
 }
-.member-info { min-width: 0; }
+.online-user { display: flex; align-items: center; }
+.member-info { min-width: 0; overflow-wrap: anywhere; }
+.member-info .mention-user { font-size: 15px; max-width: 100%; }
 .member-info em { color: var(--blue); font: normal 12px sans-serif; background: var(--tint); margin-left: 7px; padding: 1px 5px; border-radius: 4px; }
 .member-info small { display: block; color: var(--muted); font-weight: 400; font-size: 13px; }
+
+#profile-card, .profile-sidebar {
+    width: 324px;
+    overflow: auto;
+    background: white;
+    border-radius: 8px;
+    box-shadow: 0 0 0 1px #1f232912, 0 6px 24px #17274421;
+}
+#profile-card {
+    position: fixed;
+    z-index: 20;
+    max-height: calc(100vh - 16px);
+    max-width: calc(100vw - 16px);
+    outline: none;
+    overscroll-behavior: contain;
+}
+#profile-content > p { padding: 26px 42px 26px 18px; font-size: 14px; }
+.profile-card-close {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: #ffffffbd;
+    color: #344564;
+    font: 20px/1 sans-serif;
+    z-index: 1;
+}
+.profile-card-close:hover { background: white; }
+.profile-card-cover {
+    height: 125px;
+    overflow: hidden;
+    background: linear-gradient(38deg, #edf2fb, #c2cee2 40%, #4070e7 42%, #9ac6ff 78%);
+}
+.profile-card-cover::before {
+    content: "";
+    display: block;
+    width: 310px;
+    height: 135px;
+    transform: translate(73px, -88px) rotate(-42deg);
+    border-radius: 40% 0 0 50%;
+    background: linear-gradient(140deg, #aec3df, #6598ef 45%, #c1d7f8);
+    border-bottom: 1px solid #335d9f;
+    box-shadow: 0 6px 14px #2444b344;
+}
+.profile-card-main { margin-top: -44px; padding: 0 18px 20px; overflow-wrap: anywhere; }
+.profile-card-main .avatar {
+    height: 88px;
+    width: 88px;
+    border: 3px solid white;
+    font-size: 27px;
+    box-shadow: 0 3px 10px #1727441f;
+}
+.profile-card-main h2 { font-size: 22px; margin: 8px 0 4px; }
+.profile-card-bio { font-size: 14px; color: #626b7a; white-space: pre-wrap; }
+.profile-card-main dl { border-top: 1px solid var(--line); margin: 18px 0 0; padding-top: 14px; font-size: 14px; }
+.profile-card-main dl div { display: grid; grid-template-columns: 80px minmax(0,1fr); }
+.profile-card-main dl div + div { margin-top: 12px; }
+.profile-card-main dt { color: #646d79; }
+.profile-card-main dd { margin: 0; }
+
+.profile-header {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    padding: 0 28px;
+    height: 64px;
+    border-bottom: 1px solid var(--line);
+}
+.profile-header h1 { font: 600 18px/1.5 "PingFang SC", sans-serif; letter-spacing: 0; }
+.back-chat { text-decoration: none; justify-self: start; }
+.back-chat:hover { text-decoration: underline; }
+.profile-header-user { display: flex; align-items: center; gap: 9px; justify-self: end; max-width: 100%; overflow-wrap: anywhere; }
+.profile-layout {
+    display: grid;
+    grid-template-columns: 324px minmax(0,1fr);
+    gap: 56px;
+    max-width: 984px;
+    margin: 32px auto;
+    padding: 0 28px;
+    align-items: start;
+}
+.profile-sidebar { box-shadow: 0 0 0 1px var(--line), 0 3px 12px #1727440d; }
+.profile-panel h2 { font-size: 18px; }
+.profile-panel p { color: #666f7c; font-size: 13px; }
+.profile-form { display: grid; grid-template-columns: 92px 1fr; gap: 14px 12px; margin-top: 18px; }
+.profile-form label { padding-top: 7px; font-size: 14px; }
+.profile-form input, .profile-form textarea { font: inherit; border: 1px solid #cdd2db; height: 38px; }
+.profile-form textarea { padding: 8px 11px; border-radius: 5px; resize: vertical; height: 80px; min-width: 0; width: 100%; color: inherit; }
+.profile-form input::placeholder, .profile-form textarea::placeholder { color: var(--muted); font-size: 14px; }
+.profile-form input:focus, .profile-form textarea:focus { border-color: var(--blue); outline: 2px solid var(--tint); }
+.profile-section-title { display: flex; align-items: baseline; gap: 14px; grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: 17px; margin-top: 5px; }
+.profile-actions { grid-column: 2; display: flex; justify-content: flex-end; gap: 12px; margin-top: 6px; }
+.profile-actions .secondary { background: white; color: inherit; border-color: var(--line); }
+.profile-actions .secondary:hover { background: #f6f7f9; }
+.profile-actions button:hover { background: #1c55c9; }
 
 @media (max-width: 640px) {
     .account-form { padding: 24px 18px; gap: 14px 10px; }

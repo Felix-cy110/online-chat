@@ -13,7 +13,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>聊天室 · 在线交流系统</title>
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=files1">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=profile1">
+    <script defer src="${pageContext.request.contextPath}/assets/profile.js?v=profile1"></script>
     <script defer src="${pageContext.request.contextPath}/assets/mentions.js?v=files1"></script>
     <script defer src="${pageContext.request.contextPath}/assets/attachments.js?v=files1"></script>
 </head>
@@ -30,7 +31,7 @@
         <button type="button" id="toggle-members" aria-controls="members-panel" aria-expanded="true" title="收起在线成员" aria-label="在线成员">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg>
         </button>
-        <div class="viewer"><%= avatar(customer) %><span><%= escape(customer.getName()) %></span></div>
+        <a class="viewer" href="${pageContext.request.contextPath}/profileForm" title="编辑个人资料"><%= avatar(customer) %><span><%= escape(customer.getName()) %></span></a>
         <a href="${pageContext.request.contextPath}/logoutAction">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m6-13 5 5-5 5M9 12h12"/></svg>退出登录
         </a>
@@ -77,6 +78,10 @@
         </form>
     </div>
 </main>
+<aside id="profile-card" role="dialog" aria-label="成员资料" tabindex="-1" hidden>
+    <button class="profile-card-close" type="button" aria-label="关闭资料卡" title="关闭">×</button>
+    <div id="profile-content" aria-live="polite"></div>
+</aside>
 <dialog id="image-viewer" aria-label="查看原图">
     <img alt="">
     <div><a download>下载原图</a><button type="button" autofocus>关闭</button></div>

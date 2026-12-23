@@ -54,7 +54,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=files1">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=profile1">
     <title>聊天信息</title>
 </head>
 <body class="frame-page <%= usersView ? "members-view" : "messages-view" %>">
@@ -64,13 +64,13 @@
 <section id="users" aria-label="在线用户">
     <h2 class="user-total">在线成员 <span><%= users.size() %></span></h2>
     <% for (Customer user : users) { %>
-    <button type="button" class="online-user mention-user" data-name="<%= escape(user.getName()) %>" title="点击 @ 该成员">
-        <%= avatar(user) %>
+    <div class="online-user">
+        <%= profileTrigger(user) %>
         <span class="member-info">
-            <span><%= escape(user.getName()) %><% if (viewer.getAccount().equals(user.getAccount())) { %><em>我</em><% } %></span>
+            <button type="button" class="mention-user" data-name="<%= escape(user.getName()) %>" title="点击 @ 该成员"><%= escape(user.getName()) %></button><% if (viewer.getAccount().equals(user.getAccount())) { %><em>我</em><% } %>
             <% if (!user.getName().equals(user.getAccount())) { %><small><%= escape(user.getAccount()) %></small><% } %>
         </span>
-    </button>
+    </div>
     <% } %>
 </section>
 <% } else { %>
@@ -110,7 +110,8 @@
     <article class="message-row<%= mine ? " mine" : "" %>" data-id="<%= message.getId() %>" data-day="<%= day %>"
              data-sender="<%= escape(sender.getAccount()) %>" data-sent="<%= message.getSentAt().getEpochSecond() %>">
         <div class="sender">
-            <button type="button" class="mention-user" data-name="<%= name %>" title="点击 @ 该成员"><%= avatar(sender) %><%= name %></button>
+            <%= profileTrigger(sender) %>
+            <button type="button" class="mention-user" data-name="<%= name %>" title="点击 @ 该成员"><%= name %></button>
             <time><%= time %></time>
         </div>
         <div class="bubble">

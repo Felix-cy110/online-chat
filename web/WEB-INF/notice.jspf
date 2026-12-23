@@ -1,6 +1,7 @@
 <%@ page pageEncoding="UTF-8" %>
 <%
     String notice = (String) request.getAttribute("error");
+    if (notice == null) notice = (String) request.getAttribute("notice");
     if (notice == null && "/loginForm.jsp".equals(request.getServletPath())
             && "1".equals(request.getParameter("registered"))) {
         notice = "注册成功，请登录。";
@@ -23,7 +24,8 @@
             if (document.activeElement !== document.body) return;
             const account = document.getElementById('account');
             if (!account) {
-                document.querySelector('.composer textarea').focus();
+                const field = document.querySelector('.composer textarea, #profile-name');
+                if (field) field.focus();
                 return;
             }
             (account.value && !document.getElementById('name') ? document.getElementById('password') : account).focus();

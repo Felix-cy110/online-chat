@@ -12,4 +12,10 @@
         return "<span class=\"avatar\" aria-hidden=\"true\" style=\"background-color:" + AVATAR_COLORS[index]
                 + "\">" + escape(name.substring(0, end)) + "</span>";
     }
+
+    private String profileTrigger(Customer user) {
+        return "<button type=\"button\" class=\"profile-trigger\" aria-haspopup=\"dialog\" data-account=\""
+                + escape(user.getAccount()) + "\" aria-label=\"查看" + escape(user.getName()) + "的资料\">"
+                + avatar(user) + "</button>";
+    }
 %>

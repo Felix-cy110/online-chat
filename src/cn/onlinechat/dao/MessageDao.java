@@ -126,13 +126,15 @@ public final class MessageDao {
         Map<Integer, List<Customer>> result = new LinkedHashMap<>();
         try (Connection connection = DriverManager.getConnection(jdbcUrl);
              PreparedStatement query = connection.prepareStatement(
-                     "SELECT MSG_ID, ACCOUNT, CNAME FROM T_MESSAGE_LIKE WHERE MSG_ID BETWEEN ? AND ? ORDER BY MSG_ID, ACCOUNT")) {
+                     "SELECT l.MSG_ID, l.ACCOUNT, c.CNAME, l.CNAME AS LIKED_NAME FROM T_MESSAGE_LIKE l "
+                             + "LEFT JOIN T_CUSTOMER c ON l.ACCOUNT = c.ACCOUNT "
+                             + "WHERE l.MSG_ID BETWEEN ? AND ? ORDER BY l.MSG_ID, l.ACCOUNT")) {
             query.setInt(1, first);
             query.setInt(2, last);
             try (ResultSet rows = query.executeQuery()) {
                 while (rows.next()) {
                     result.computeIfAbsent(rows.getInt(1), key -> new ArrayList<>())
-                            .add(new Customer(rows.getString(2), rows.getString(3)));
+                            .add(new Customer(rows.getString(2), rows.getString(3) == null ? rows.getString(4) : rows.getString(3)));
                 }
             }
         }
@@ -141,12 +143,13 @@ public final class MessageDao {
 
     // 多读一条来判断是否还有下一页，游标严格排除上一页的边界。
     public List<ChatMessage> read(Integer cursor, boolean forward, int pageSize) throws SQLException {
-        String sql = "SELECT TOP " + (pageSize + 1) + " m.MSG_ID, m.SENDER_ACCOUNT, m.SENDER_NAME, m.MSG_BODY, m.SENT_AT,"
+        String sql = "SELECT TOP " + (pageSize + 1) + " m.MSG_ID, m.SENDER_ACCOUNT, m.SENDER_NAME, c.CNAME, m.MSG_BODY, m.SENT_AT,"
                 + " r.ORIGINAL_ID, o.SENDER_NAME AS QUOTED_NAME, o.MSG_BODY AS QUOTED_BODY"
                 + ", a.STORAGE_KEY, a.FILE_NAME, a.FILE_BYTES, a.MEDIA_TYPE"
-                + " FROM ((T_MESSAGE m LEFT JOIN T_MESSAGE_REPLY r ON m.MSG_ID = r.MSG_ID)"
+                + " FROM (((T_MESSAGE m LEFT JOIN T_MESSAGE_REPLY r ON m.MSG_ID = r.MSG_ID)"
                 + " LEFT JOIN T_MESSAGE o ON r.ORIGINAL_ID = o.MSG_ID)"
-                + " LEFT JOIN T_ATTACHMENT a ON m.MSG_ID = a.MSG_ID"
+                + " LEFT JOIN T_ATTACHMENT a ON m.MSG_ID = a.MSG_ID)"
+                + " LEFT JOIN T_CUSTOMER c ON m.SENDER_ACCOUNT = c.ACCOUNT"
                 + (cursor == null ? "" : forward ? " WHERE m.MSG_ID > ?" : " WHERE m.MSG_ID < ?")
                 + (forward ? " ORDER BY m.MSG_ID ASC" : " ORDER BY m.MSG_ID DESC");
         List<ChatMessage> messages = new ArrayList<>();
@@ -155,7 +158,9 @@ public final class MessageDao {
             if (cursor != null) query.setInt(1, cursor);
             try (ResultSet rows = query.executeQuery()) {
                 while (rows.next()) {
-                    Customer sender = new Customer(rows.getString("SENDER_ACCOUNT"), rows.getString("SENDER_NAME"));
+                    String currentName = rows.getString("CNAME");
+                    Customer sender = new Customer(rows.getString("SENDER_ACCOUNT"),
+                            currentName == null ? rows.getString("SENDER_NAME") : currentName);
                     int original = rows.getInt("ORIGINAL_ID");
                     ChatMessage.Quote quote = original == 0 ? null : new ChatMessage.Quote(
                             original, rows.getString("QUOTED_NAME"), rows.getString("QUOTED_BODY"));
