@@ -13,7 +13,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>聊天室 · 在线交流系统</title>
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=actions1">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=layout2">
     <script defer src="${pageContext.request.contextPath}/assets/mentions.js?v=room1"></script>
 </head>
 <body class="chat-page">
@@ -35,7 +35,9 @@
         </a>
     </header>
     <div class="chat-layout">
-        <iframe class="conversation-panel" src="${pageContext.request.contextPath}/msgs.jsp?view=messages" title="聊天消息"></iframe>
+        <div class="conversation-viewport">
+            <iframe class="conversation-panel" src="${pageContext.request.contextPath}/msgs.jsp?view=messages" title="聊天消息"></iframe>
+        </div>
         <aside class="online-panel" id="members-panel" aria-label="在线成员">
             <iframe src="${pageContext.request.contextPath}/msgs.jsp?view=users" title="当前在线用户"></iframe>
         </aside>
