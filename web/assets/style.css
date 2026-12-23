@@ -201,6 +201,79 @@ iframe { display: block; border: none; width: 100%; height: 100%; min-height: 0;
 .composer-tools small { margin-left: auto; color: var(--muted); font-size: 12px; }
 .send { background: #3370ff; border: none; border-radius: 7px; height: 34px; gap: 7px; padding: 0 16px; font-size: 14px; }
 .send:hover { background: #245de1; }
+#attach, .upload-card button, #image-viewer button {
+    padding: 0 6px;
+    height: 28px;
+    border: 0;
+    background: transparent;
+    color: #596371;
+}
+#attach { margin-left: -10px; height: 32px; }
+#attach svg { width: 20px; height: 20px; }
+#attach:hover, .upload-card button:hover { background: var(--tint); color: var(--blue); }
+#attachments:not([hidden]) {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 8px;
+}
+.upload-card, .chat-file {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: #fff;
+    font-size: 14px;
+    line-height: 1.5;
+}
+.upload-card { flex: none; width: 260px; max-width: 100%; border: 1px solid var(--line); padding: 7px 8px; }
+.upload-card > div, .chat-file > span:first-of-type { flex: 1; min-width: 0; }
+.upload-card strong, .chat-file strong {
+    display: block;
+    font-weight: 500;
+    color: var(--ink);
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+}
+.upload-card img, .upload-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 6px;
+    object-fit: cover;
+    background: var(--tint);
+    color: var(--blue);
+    display: grid;
+    place-items: center;
+}
+.upload-card small, .chat-file small { color: #6b7688; font-size: 12px; }
+.upload-card .remove { font-size: 18px; }
+.upload-card .retry { color: var(--blue); }
+.upload-card [hidden], #file-picker { display: none; }
+.upload-card progress:not([hidden]) { display: block; width: 100%; height: 5px; accent-color: var(--blue); }
+.chat-file { width: 294px; max-width: 100%; color: var(--blue); text-decoration: none; }
+.chat-file svg { width: 32px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.chat-file:hover { box-shadow: inset 0 0 0 1px #94b7ff; }
+.chat-image {
+    display: block;
+    width: 232px;
+    height: 154px;
+    max-width: 100%;
+    border: 0;
+    padding: 0;
+    background: #ffffff88;
+    cursor: zoom-in;
+}
+.chat-image:hover { background: #fff; }
+.chat-image img { width: 100%; height: 100%; object-fit: contain; border-radius: 4px; }
+.chat-image + .bubble-text:not([hidden]), .chat-file + .bubble-text:not([hidden]) { margin-top: 5px; }
+#image-viewer { width: fit-content; max-width: 94vw; max-height: 94vh; padding: 12px; }
+#image-viewer::backdrop { background: #101620bc; }
+#image-viewer img { display: block; max-width: 88vw; max-height: 78vh; object-fit: contain; margin: auto; }
+#image-viewer > div { display: flex; justify-content: flex-end; gap: 18px; align-items: center; margin-top: 10px; }
+#image-viewer button { margin: 0; min-width: 56px; background: var(--tint); color: var(--blue); }
+#image-viewer a { color: inherit; white-space: nowrap; }
 #mentions {
     position: absolute;
     z-index: 1;

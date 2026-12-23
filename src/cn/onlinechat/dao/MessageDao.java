@@ -1,5 +1,6 @@
 package cn.onlinechat.dao;
 
+import cn.onlinechat.model.Attachment;
 import cn.onlinechat.model.ChatMessage;
 import cn.onlinechat.model.Customer;
 
@@ -50,10 +51,38 @@ public final class MessageDao {
                         if (link.executeUpdate() != 1) throw new SQLException("回复未写入 Access");
                     }
                 }
+                Attachment file = message.getAttachment();
+                if (file != null) {
+                    try (PreparedStatement save = connection.prepareStatement(
+                            "INSERT INTO T_ATTACHMENT (MSG_ID, STORAGE_KEY, FILE_NAME, FILE_BYTES, MEDIA_TYPE) VALUES (?, ?, ?, ?, ?)")) {
+                        save.setInt(1, message.getId());
+                        save.setString(2, file.key);
+                        save.setString(3, file.name);
+                        save.setInt(4, file.size);
+                        save.setString(5, file.type);
+                        if (save.executeUpdate() != 1) throw new SQLException("附件信息未写入 Access");
+                    }
+                }
                 connection.commit();
             } catch (SQLException failure) {
                 connection.rollback();
                 throw failure;
+            }
+        }
+    }
+
+    private Attachment readAttachment(ResultSet rows) throws SQLException {
+        String key = rows.getString("STORAGE_KEY");
+        return key == null ? null : new Attachment(key, rows.getString("FILE_NAME"),
+                rows.getInt("FILE_BYTES"), rows.getString("MEDIA_TYPE"));
+    }
+
+    public Attachment attachment(int id) throws SQLException {
+        try (Connection connection = DriverManager.getConnection(jdbcUrl);
+             PreparedStatement query = connection.prepareStatement("SELECT * FROM T_ATTACHMENT WHERE MSG_ID = ?")) {
+            query.setInt(1, id);
+            try (ResultSet rows = query.executeQuery()) {
+                return rows.next() ? readAttachment(rows) : null;
             }
         }
     }
@@ -114,8 +143,10 @@ public final class MessageDao {
     public List<ChatMessage> read(Integer cursor, boolean forward, int pageSize) throws SQLException {
         String sql = "SELECT TOP " + (pageSize + 1) + " m.MSG_ID, m.SENDER_ACCOUNT, m.SENDER_NAME, m.MSG_BODY, m.SENT_AT,"
                 + " r.ORIGINAL_ID, o.SENDER_NAME AS QUOTED_NAME, o.MSG_BODY AS QUOTED_BODY"
-                + " FROM (T_MESSAGE m LEFT JOIN T_MESSAGE_REPLY r ON m.MSG_ID = r.MSG_ID)"
-                + " LEFT JOIN T_MESSAGE o ON r.ORIGINAL_ID = o.MSG_ID"
+                + ", a.STORAGE_KEY, a.FILE_NAME, a.FILE_BYTES, a.MEDIA_TYPE"
+                + " FROM ((T_MESSAGE m LEFT JOIN T_MESSAGE_REPLY r ON m.MSG_ID = r.MSG_ID)"
+                + " LEFT JOIN T_MESSAGE o ON r.ORIGINAL_ID = o.MSG_ID)"
+                + " LEFT JOIN T_ATTACHMENT a ON m.MSG_ID = a.MSG_ID"
                 + (cursor == null ? "" : forward ? " WHERE m.MSG_ID > ?" : " WHERE m.MSG_ID < ?")
                 + (forward ? " ORDER BY m.MSG_ID ASC" : " ORDER BY m.MSG_ID DESC");
         List<ChatMessage> messages = new ArrayList<>();
@@ -129,7 +160,7 @@ public final class MessageDao {
                     ChatMessage.Quote quote = original == 0 ? null : new ChatMessage.Quote(
                             original, rows.getString("QUOTED_NAME"), rows.getString("QUOTED_BODY"));
                     messages.add(new ChatMessage(rows.getInt("MSG_ID"), sender, rows.getString("MSG_BODY"),
-                            rows.getTimestamp("SENT_AT").toInstant(), quote));
+                            rows.getTimestamp("SENT_AT").toInstant(), quote, readAttachment(rows)));
                 }
             }
         }

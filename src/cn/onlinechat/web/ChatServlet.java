@@ -42,7 +42,11 @@ public class ChatServlet extends HttpServlet {
                     ChatMessage.Quote quote = target == null || target.isEmpty()
                             ? null : room.quote(Integer.parseInt(target));
                     request.setAttribute("quote", quote);
-                    room.post(sessionId, text, quote);
+                    room.post(sessionId, text, quote, null);
+                    if ("text".equals(request.getParameter("action"))) {
+                        response.setStatus(HttpServletResponse.SC_NO_CONTENT);
+                        return;
+                    }
                 } catch (IllegalArgumentException invalid) {
                     request.setAttribute("error", "找不到要回复的消息，请重新选择。");
                 } catch (SQLException failure) {

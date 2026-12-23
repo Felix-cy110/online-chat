@@ -1,0 +1,135 @@
+package cn.onlinechat.service;
+
+import cn.onlinechat.model.Attachment;
+import cn.onlinechat.model.ChatMessage;
+
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.sql.SQLException;
+import java.util.Iterator;
+import java.util.Locale;
+import java.util.UUID;
+
+public final class AttachmentStore {
+    public static final int MAX_BYTES = 1024 * 1024 * 1024;
+    public static final int CHUNK_BYTES = 5 * 1024 * 1024;
+    private static final String BINARY = "application/octet-stream";
+    private final Path files;
+    private final Path images;
+    private final Path staging;
+
+    public AttachmentStore(Path root) throws IOException {
+        files = Files.createDirectories(root.resolve("files"));
+        images = Files.createDirectories(root.resolve("images"));
+        staging = Files.createDirectories(root.resolve("pending"));
+    }
+
+    public Path path(Attachment file, boolean thumbnail) {
+        if (thumbnail) return images.resolve(file.key + ".thumb.png");
+        return (file.isImage() ? images : files).resolve(file.key);
+    }
+
+    public final class Upload {
+        public final String id = UUID.randomUUID().toString();
+        private final String name;
+        private final int size;
+        private final Path part;
+        private int received;
+        private boolean closed;
+
+        public Upload(String name, int size) throws IOException {
+            if (size < 0 || size > MAX_BYTES || name == null || name.trim().isEmpty() || name.length() > 255
+                    || name.contains("/") || name.contains("\\") || name.matches(".*[\\p{Cntrl}].*")
+                    || name.contains("\r") || name.contains("\n")) throw new IllegalArgumentException();
+            this.name = name;
+            this.size = size;
+            part = Files.createFile(staging.resolve(id + ".part"));
+        }
+
+        // 不接受重复、跳号或长度不符的分块，也不把整个文件读进堆内存。
+        public synchronized void append(int offset, long length, InputStream in) throws IOException {
+            int expected = Math.min(CHUNK_BYTES, size - received);
+            if (closed || offset != received || expected == 0 || length != expected) throw new IllegalArgumentException();
+            try (OutputStream out = Files.newOutputStream(part, StandardOpenOption.APPEND)) {
+                byte[] buffer = new byte[65536];
+                int left = expected;
+                while (left > 0) {
+                    int count = in.read(buffer, 0, Math.min(left, buffer.length));
+                    if (count < 0) throw new IOException("分块传输中断");
+                    out.write(buffer, 0, count);
+                    left -= count;
+                }
+                received += expected;
+            } catch (IOException failure) {
+                cancel();
+                throw failure;
+            }
+        }
+
+        public synchronized void cancel() throws IOException {
+            closed = true;
+            Files.deleteIfExists(part);
+        }
+
+        public synchronized void publish(ChatRoom room, String sessionId, String caption, ChatMessage.Quote quote)
+                throws IOException, SQLException {
+            if (closed || received != size || Files.size(part) != size) throw new IllegalArgumentException();
+            closed = true;
+            Path thumb = images.resolve(id + ".thumb.png");
+            Path saved = null;
+            boolean committed = false;
+            try {
+                String type = thumbnail(part, thumb);
+                Attachment file = new Attachment(id, name, size, type);
+                saved = Files.move(part, path(file, false));
+                String body = file.label() + (caption.isEmpty() ? "" : "\n" + caption);
+                room.post(sessionId, body, quote, file);
+                committed = true;
+            } finally {
+                if (!committed) {
+                    Files.deleteIfExists(part);
+                    if (saved != null) Files.deleteIfExists(saved);
+                    Files.deleteIfExists(thumb);
+                }
+            }
+        }
+    }
+
+    // 仅对解码器识别的常见位图生成缩略图，超大图片和其他格式按普通附件发送。
+    private static String thumbnail(Path input, Path output) throws IOException {
+        if (Files.size(input) > 32L * 1024 * 1024) return BINARY;
+        try (ImageInputStream source = ImageIO.createImageInputStream(input.toFile())) {
+            if (source == null) return BINARY;
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(source);
+            if (!readers.hasNext()) return BINARY;
+            ImageReader reader = readers.next();
+            try {
+                String format = reader.getFormatName().toLowerCase(Locale.ROOT);
+                if (!format.matches("jpeg|png|gif")) return BINARY;
+                reader.setInput(source, true, true);
+                int w = reader.getWidth(0), h = reader.getHeight(0);
+                if (w <= 0 || h <= 0 || w > 16000 || h > 16000 || (long) w * h > 40000000) return BINARY;
+                int sample = (Math.max(w, h) + 479) / 480;
+                ImageReadParam param = reader.getDefaultReadParam();
+                param.setSourceSubsampling(sample, sample, 0, 0);
+                BufferedImage preview = reader.read(0, param);
+                if (ImageIO.write(preview, "png", output.toFile())) return "image/" + format;
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException | RuntimeException invalidImage) {
+            // 图片损坏或解码器不支持时仍保留原文件用于下载。
+        }
+        Files.deleteIfExists(output);
+        return BINARY;
+    }
+}

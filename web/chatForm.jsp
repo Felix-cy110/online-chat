@@ -13,8 +13,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>聊天室 · 在线交流系统</title>
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=layout2">
-    <script defer src="${pageContext.request.contextPath}/assets/mentions.js?v=room1"></script>
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=files1">
+    <script defer src="${pageContext.request.contextPath}/assets/mentions.js?v=files1"></script>
+    <script defer src="${pageContext.request.contextPath}/assets/attachments.js?v=files1"></script>
 </head>
 <body class="chat-page">
 <%@ include file="/WEB-INF/notice.jspf" %>
@@ -42,6 +43,15 @@
             <iframe src="${pageContext.request.contextPath}/msgs.jsp?view=users" title="当前在线用户"></iframe>
         </aside>
         <form class="composer" action="${pageContext.request.contextPath}/chatAction" method="post">
+            <div id="attachments" aria-label="附件列表" hidden></div>
+            <template id="file-card">
+                <div class="upload-card">
+                    <span class="upload-icon" aria-hidden="true">文</span>
+                    <div><strong></strong><small></small><progress max="100" hidden></progress></div>
+                    <button type="button" class="retry" hidden>重试</button>
+                    <button type="button" class="remove" title="移除附件" aria-label="移除附件">×</button>
+                </div>
+            </template>
             <input type="hidden" name="replyTo" value="<%= quote == null ? "" : quote.id %>">
             <div id="reply-preview" <%= quote == null ? "hidden" : "" %>>
                 <span aria-live="polite"><%= quote == null ? "" : "回复 " + escape(quote.name) + "：" + escape(quote.text) %></span>
@@ -49,12 +59,16 @@
             </div>
             <div class="message-input">
                 <div id="mentions" role="listbox" aria-label="选择要提及的成员" hidden></div>
-                <textarea aria-label="输入聊天信息" name="msg" maxlength="500" placeholder="输入消息，使用 @ 提及成员"
+                <textarea aria-label="输入聊天信息" name="msg" maxlength="500" placeholder="输入消息，使用 @ 提及成员，或粘贴图片和文件"
                           aria-autocomplete="list" aria-controls="mentions" aria-haspopup="listbox"
                           autocomplete="off" rows="2" required autofocus><%= escape((String) request.getAttribute("draft")) %></textarea>
             </div>
             <div class="composer-tools">
                 <button type="button" id="mention-trigger" title="提及成员" aria-label="提及成员" aria-controls="mentions" aria-expanded="false">@</button>
+                <input id="file-picker" type="file" multiple hidden>
+                <button type="button" id="attach" title="添加图片或文件（单个不超过 1 GB）" aria-label="添加附件">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11-8.4 8.4a6 6 0 1 1-8.5-8.5l8.3-8.2a4 4 0 0 1 5.7 5.6l-8.4 8.4a2 2 0 1 1-2.8-2.8l7.6-7.6"/></svg>
+                </button>
                 <small>Enter 发送，Shift + Enter 换行</small>
                 <button type="submit" class="send">发送
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10 14m11-11-7 18-4-7-7-4z"/></svg>
@@ -63,6 +77,10 @@
         </form>
     </div>
 </main>
+<dialog id="image-viewer" aria-label="查看原图">
+    <img alt="">
+    <div><a download>下载原图</a><button type="button" autofocus>关闭</button></div>
+</dialog>
 <script>
     const preview = document.getElementById('reply-preview');
     const composer = document.querySelector('.composer');

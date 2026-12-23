@@ -49,6 +49,9 @@ public class AppContextListener implements ServletContextListener {
                         + "MSG_BODY MEMO NOT NULL, SENT_AT DATETIME NOT NULL, CONSTRAINT PK_T_MESSAGE PRIMARY KEY (MSG_ID))");
                 createIfMissing(connection, "T_MESSAGE_REPLY", "CREATE TABLE T_MESSAGE_REPLY (MSG_ID LONG NOT NULL, "
                         + "ORIGINAL_ID LONG NOT NULL, CONSTRAINT PK_T_MESSAGE_REPLY PRIMARY KEY (MSG_ID))");
+                createIfMissing(connection, "T_ATTACHMENT", "CREATE TABLE T_ATTACHMENT (MSG_ID LONG NOT NULL, "
+                        + "STORAGE_KEY TEXT(36) NOT NULL, FILE_NAME TEXT(255) NOT NULL, FILE_BYTES LONG NOT NULL, "
+                        + "MEDIA_TYPE TEXT(50) NOT NULL, CONSTRAINT PK_T_ATTACHMENT PRIMARY KEY (MSG_ID))");
                 createIfMissing(connection, "T_MESSAGE_LIKE", "CREATE TABLE T_MESSAGE_LIKE (MSG_ID LONG NOT NULL, "
                         + "ACCOUNT TEXT(40) NOT NULL, CNAME TEXT(40) NOT NULL, "
                         + "CONSTRAINT PK_T_MESSAGE_LIKE PRIMARY KEY (MSG_ID, ACCOUNT))");

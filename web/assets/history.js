@@ -4,6 +4,7 @@
     const latest = document.getElementById('latest');
     const root = document.scrollingElement;
     let polling = false;
+    let refreshPending = false;
     let unread = 0;
     let failed = false;
     // 提示消失后仍要从上次收到的游标继续，不能退回上一条发言。
@@ -182,6 +183,10 @@
         } finally {
             polling = false;
             updateNotice();
+            if (refreshPending) {
+                refreshPending = false;
+                poll();
+            }
         }
     }
 
@@ -203,4 +208,8 @@
         if (unread) updateNotice();
     });
     window.setInterval(poll, 10000);
+    window.refreshMessages = function () {
+        if (polling) refreshPending = true;
+        else poll();
+    };
 })();

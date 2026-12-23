@@ -1,6 +1,7 @@
 package cn.onlinechat.service;
 
 import cn.onlinechat.dao.MessageDao;
+import cn.onlinechat.model.Attachment;
 import cn.onlinechat.model.ChatMessage;
 import cn.onlinechat.model.Customer;
 
@@ -41,10 +42,14 @@ public class ChatRoom {
         if (customer != null) addSystem(customer.getName() + " 下线了");
     }
 
-    public synchronized void post(String sessionId, String text, ChatMessage.Quote quote) throws SQLException {
+    public synchronized void post(String sessionId, String text, ChatMessage.Quote quote, Attachment attachment) throws SQLException {
         // 消息与提示共用递增游标；只有 Access 写入成功才发布新消息。
-        dao.insert(new ChatMessage(lastId + 1, member(sessionId), text, Instant.now(), quote));
+        dao.insert(new ChatMessage(lastId + 1, member(sessionId), text, Instant.now(), quote, attachment));
         lastId++;
+    }
+
+    public Attachment attachment(int id) throws SQLException {
+        return dao.attachment(id);
     }
 
     private Customer member(String sessionId) {

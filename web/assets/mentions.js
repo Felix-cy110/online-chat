@@ -107,7 +107,7 @@
         if (event.isComposing || event.keyCode === 229) return;
         if (event.key === 'Enter' && !event.shiftKey && menu.hidden) {
             event.preventDefault();
-            if (input.value.trim()) input.form.requestSubmit();
+            if (input.value.trim() || !input.required) input.form.requestSubmit();
             return;
         }
         if (event.key === 'Enter' && event.shiftKey) return;

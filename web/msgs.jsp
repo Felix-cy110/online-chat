@@ -54,7 +54,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=actions1">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=files1">
     <title>聊天信息</title>
 </head>
 <body class="frame-page <%= usersView ? "members-view" : "messages-view" %>">
@@ -102,7 +102,10 @@
         Customer sender = message.getSender();
         boolean mine = viewer.getAccount().equals(sender.getAccount());
         String name = escape(sender.getName());
-        String text = mention.matcher(escape(message.getText())).replaceAll("<mark>$0</mark>");
+        cn.onlinechat.model.Attachment file = message.getAttachment();
+        String body = message.getText();
+        if (file != null && body.startsWith(file.label())) body = body.substring(file.label().length()).trim();
+        String text = mention.matcher(escape(body)).replaceAll("<mark>$0</mark>");
     %>
     <article class="message-row<%= mine ? " mine" : "" %>" data-id="<%= message.getId() %>" data-day="<%= day %>"
              data-sender="<%= escape(sender.getAccount()) %>" data-sent="<%= message.getSentAt().getEpochSecond() %>">
@@ -115,7 +118,20 @@
                if (quote != null) { %>
             <div class="quoted-text" title="<%= escape(quote.text) %>"><%= escape(quote.name) %>：<%= escape(quote.text) %></div>
             <% } %>
-            <div class="bubble-text" title="<%= name %> · <%= time %>"><%= text %></div>
+            <% if (file != null) {
+                String url = request.getContextPath() + "/attachment?id=" + message.getId();
+                if (file.isImage()) { %>
+            <button type="button" class="chat-image" data-url="<%= url %>" title="查看原图">
+                <img loading="lazy" src="<%= url %>&amp;view=thumb" alt="<%= escape(file.name) %>">
+            </button>
+            <% } else { %>
+            <a class="chat-file" href="<%= url %>" download="<%= escape(file.name) %>" title="<%= escape(file.name) %>">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6M9 16h5"/></svg>
+                <span><strong><%= escape(file.name) %></strong><small><%= file.displaySize() %></small></span>
+                <span>下载</span>
+            </a>
+            <% } } %>
+            <div class="bubble-text" <%= text.isEmpty() ? "hidden" : "" %> title="<%= name %> · <%= time %>"><% if (file != null) { %><span hidden><%= escape(file.label()) %><%= text.isEmpty() ? "" : "\n" %></span><% } %><%= text %></div>
             <button type="button" class="like-chip" hidden><span aria-hidden="true">👍</span><span class="like-names"></span></button>
             <div class="message-actions" role="group" aria-label="消息操作">
                 <button class="like-action" type="button" title="点赞" aria-label="点赞" aria-pressed="false">
@@ -131,12 +147,19 @@
 </section>
 <% if (fragment) return; %>
 <button type="button" id="latest" class="history-control" hidden></button>
-<script src="${pageContext.request.contextPath}/assets/history.js?v=actions1"></script>
+<script src="${pageContext.request.contextPath}/assets/history.js?v=files1"></script>
 <% } %>
 <script>
     document.addEventListener('click', function (event) {
+        const image = event.target.closest('.chat-image');
+        if (image && window.parent.viewImage) window.parent.viewImage(image.dataset.url, image.querySelector('img').alt);
         const user = event.target.closest('.mention-user');
         if (user && window.parent.addMention) window.parent.addMention(user.dataset.name);
+    });
+    ['dragover', 'drop'].forEach(function (type) {
+        document.addEventListener(type, function (event) {
+            if (window.parent.handleFileDrop) window.parent.handleFileDrop(event);
+        });
     });
 </script>
 </body>

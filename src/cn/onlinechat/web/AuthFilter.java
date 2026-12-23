@@ -15,7 +15,7 @@ import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
 import java.io.IOException;
 
-@WebFilter(urlPatterns = {"/loginForm.jsp", "/loginAction", "/registerForm.jsp", "/registerAction", "/chatForm.jsp", "/msgs.jsp", "/chatAction", "/logoutAction"})
+@WebFilter(urlPatterns = {"/loginForm.jsp", "/loginAction", "/registerForm.jsp", "/registerAction", "/chatForm.jsp", "/msgs.jsp", "/chatAction", "/logoutAction", "/attachment"})
 public class AuthFilter implements Filter {
     @Override public void init(FilterConfig filterConfig) { }
 
@@ -32,6 +32,10 @@ public class AuthFilter implements Filter {
             return;
         }
         if (customer == null) {
+            if ("/attachment".equals(path)) {
+                httpResponse.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+                return;
+            }
             if ("/loginForm.jsp".equals(path) || "/loginAction".equals(path)
                     || "/registerForm.jsp".equals(path) || "/registerAction".equals(path)) {
                 chain.doFilter(request, response);
