@@ -1,0 +1,27 @@
+<%@ page pageEncoding="UTF-8" %>
+<%
+    String notice = (String) request.getAttribute("error");
+    if (notice == null && "/loginForm.jsp".equals(request.getServletPath())
+            && "1".equals(request.getParameter("registered"))) {
+        notice = "注册成功，请登录。";
+    }
+    if (notice != null) {
+%>
+<dialog id="notice" aria-labelledby="notice-message">
+    <p id="notice-message"><%= escape(notice) %></p>
+    <form method="dialog"><button>确定</button></form>
+</dialog>
+<script>
+    const notice = document.getElementById('notice');
+    if (notice.showModal) {
+        notice.showModal();
+        notice.addEventListener('close', function () {
+            const account = document.getElementById('account');
+            (account.value && !document.getElementById('name') ? document.getElementById('password') : account).focus();
+        });
+    } else {
+        notice.setAttribute('open', '');
+    }
+</script>
+<noscript><p role="alert"><%= escape(notice) %></p></noscript>
+<% } %>

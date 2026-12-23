@@ -15,7 +15,7 @@ import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
 import java.io.IOException;
 
-@WebFilter(urlPatterns = {"/loginForm.jsp", "/loginAction", "/chatForm.jsp", "/msgs.jsp", "/chatAction", "/logoutAction"})
+@WebFilter(urlPatterns = {"/loginForm.jsp", "/loginAction", "/registerForm.jsp", "/registerAction", "/chatForm.jsp", "/msgs.jsp", "/chatAction", "/logoutAction"})
 public class AuthFilter implements Filter {
     @Override public void init(FilterConfig filterConfig) { }
 
@@ -26,12 +26,14 @@ public class AuthFilter implements Filter {
         HttpSession session = httpRequest.getSession(false);
         Customer customer = session == null ? null : (Customer) session.getAttribute("customer");
         String path = httpRequest.getServletPath();
-        if (customer != null && ("/loginForm.jsp".equals(path) || "/loginAction".equals(path))) {
+        if (customer != null && ("/loginForm.jsp".equals(path) || "/loginAction".equals(path)
+                || "/registerForm.jsp".equals(path) || "/registerAction".equals(path))) {
             httpResponse.sendRedirect(httpRequest.getContextPath() + "/chatForm.jsp");
             return;
         }
         if (customer == null) {
-            if ("/loginForm.jsp".equals(path) || "/loginAction".equals(path)) {
+            if ("/loginForm.jsp".equals(path) || "/loginAction".equals(path)
+                    || "/registerForm.jsp".equals(path) || "/registerAction".equals(path)) {
                 chain.doFilter(request, response);
                 return;
             }

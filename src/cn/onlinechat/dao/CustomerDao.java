@@ -26,4 +26,23 @@ public class CustomerDao {
             }
         }
     }
+
+    public synchronized boolean register(String account, String password, String name) throws SQLException {
+        try (Connection connection = DriverManager.getConnection(jdbcUrl);
+             PreparedStatement query = connection.prepareStatement("SELECT ACCOUNT FROM T_CUSTOMER WHERE ACCOUNT = ?")) {
+            query.setString(1, account);
+            try (ResultSet result = query.executeQuery()) {
+                if (result.next()) return false;
+            }
+        }
+        try (Connection connection = DriverManager.getConnection(jdbcUrl);
+             PreparedStatement insert = connection.prepareStatement(
+                     "INSERT INTO T_CUSTOMER (ACCOUNT, [PASSWORD], CNAME) VALUES (?, ?, ?)")) {
+            insert.setString(1, account);
+            insert.setString(2, password);
+            insert.setString(3, name);
+            insert.executeUpdate();
+            return true;
+        }
+    }
 }
