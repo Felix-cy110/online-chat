@@ -1,6 +1,6 @@
 # 在线交流系统
 
-根据《Java Web 程序设计》在线交流系统案例实现，使用 Java 8、Servlet/JSP 和 Tomcat 8.5/9。项目不依赖 Maven，适合在 IntelliJ IDEA 中按普通 Java Web 项目导入和运行。图片中的数据库为 Access，本项目改用内置 H2 JDBC 数据库，用户表仍为 `T_CUSTOMER(ACCOUNT, PASSWORD, CNAME)`。
+根据《Java Web 程序设计》在线交流系统案例实现，使用 Java 8、Servlet/JSP、Tomcat 8.5/9 和 Microsoft Access 数据库。项目不依赖 Maven，适合在 IntelliJ IDEA 中按普通 Java Web 项目导入和运行。Access 数据文件为 `WEB-INF/data/school.mdb`，数据表为 `T_CUSTOMER(ACCOUNT, PASSWORD, CNAME)`。
 
 ## 功能
 
@@ -16,9 +16,9 @@
 - JDK 8
 - IntelliJ IDEA Ultimate（或可配置 Java Web artifact 的 IDE）
 - Apache Tomcat 8.5 或 9
-- H2 JDBC 驱动 `h2-2.1.214.jar`，放在 `src/main/webapp/WEB-INF/lib/`
+- 项目已附带 UCanAccess JDBC 驱动及其依赖 jar，用于在 macOS/Windows 上通过 JDBC 读写 Access `.mdb` 文件
 
-项目不需要 Maven。项目已经包含 H2 驱动 jar。打开项目后，将 Project SDK 和语言级别设为 JDK 8，将 `src` 标记为 Sources Root，将 `web` 配置为 Web Resource Directory，并创建 Web Application: Exploded artifact。运行配置选择 Tomcat 8.5 或 9，部署该 exploded artifact。第一次启动时会在 `WEB-INF/data/` 下创建数据库并写入演示账号。
+项目不需要 Maven。项目已经包含 UCanAccess 及其依赖 jar。打开项目后，将 Project SDK 和语言级别设为 JDK 8，将 `src` 标记为 Sources Root，将 `web` 配置为 Web Resource Directory，并创建 Web Application: Exploded artifact。运行配置选择 Tomcat 8.5 或 9，部署该 exploded artifact。第一次启动时会创建 Access 格式的 `WEB-INF/data/school.mdb`，建立 `T_CUSTOMER` 表并写入演示账号。
 
 打开应用根路径后登录：
 
@@ -44,4 +44,4 @@ web/
 
 ## 说明
 
-演示账号密码保存在本地 H2 数据库中，适用于课程练习。正式环境应改用密码哈希、外置数据库和更严格的账号管理。消息目前保存在应用内存中，Tomcat 重启后会清空。
+演示账号密码保存在本地 Access 数据库中，适用于课程练习。正式环境应改用密码哈希和更严格的账号管理。消息目前保存在应用内存中，Tomcat 重启后会清空。UCanAccess 相关许可文本位于 `web/WEB-INF/licenses/`。

@@ -6,18 +6,18 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import javax.sql.DataSource;
+import java.sql.DriverManager;
 
 public class CustomerDao {
-    private final DataSource dataSource;
+    private final String jdbcUrl;
 
-    public CustomerDao(DataSource dataSource) {
-        this.dataSource = dataSource;
+    public CustomerDao(String jdbcUrl) {
+        this.jdbcUrl = jdbcUrl;
     }
 
     public Customer authenticate(String account, String password) throws SQLException {
-        String sql = "SELECT ACCOUNT, CNAME FROM T_CUSTOMER WHERE ACCOUNT = ? AND PASSWORD = ?";
-        try (Connection connection = dataSource.getConnection();
+        String sql = "SELECT ACCOUNT, CNAME FROM T_CUSTOMER WHERE ACCOUNT = ? AND [PASSWORD] = ?";
+        try (Connection connection = DriverManager.getConnection(jdbcUrl);
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, account);
             statement.setString(2, password);
