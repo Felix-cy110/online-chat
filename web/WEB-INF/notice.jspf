@@ -5,7 +5,7 @@
             && "1".equals(request.getParameter("registered"))) {
         notice = "注册成功，请登录。";
     }
-    if (notice != null) {
+    if (notice != null || "/chatForm.jsp".equals(request.getServletPath())) {
 %>
 <dialog id="notice" aria-labelledby="notice-message">
     <p id="notice-message"><%= escape(notice) %></p>
@@ -13,15 +13,23 @@
 </dialog>
 <script>
     const notice = document.getElementById('notice');
-    if (notice.showModal) {
+    window.showNotice = function (message) {
+        if (!notice.showModal) return window.alert(message);
+        document.getElementById('notice-message').textContent = message;
         notice.showModal();
+    };
+    if (notice.showModal) {
         notice.addEventListener('close', function () {
+            if (document.activeElement !== document.body) return;
             const account = document.getElementById('account');
+            if (!account) {
+                document.querySelector('.composer textarea').focus();
+                return;
+            }
             (account.value && !document.getElementById('name') ? document.getElementById('password') : account).focus();
         });
-    } else {
-        notice.setAttribute('open', '');
     }
+    if (document.getElementById('notice-message').textContent) window.showNotice(document.getElementById('notice-message').textContent);
 </script>
-<noscript><p role="alert"><%= escape(notice) %></p></noscript>
+<% if (notice != null) { %><noscript><p role="alert"><%= escape(notice) %></p></noscript><% } %>
 <% } %>

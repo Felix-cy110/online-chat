@@ -2,11 +2,11 @@
 <%@ page import="cn.onlinechat.model.ChatMessage,cn.onlinechat.model.Customer,cn.onlinechat.service.ChatRoom,cn.onlinechat.web.AppContextListener,java.time.ZoneId,java.time.format.DateTimeFormatter,java.util.List" %>
 <%@ include file="/WEB-INF/html.jspf" %>
 <%@ include file="/WEB-INF/avatar.jspf" %>
-<%@ page import="cn.onlinechat.dao.MemberDirectory,cn.onlinechat.service.MessagePager,java.util.regex.Pattern" %>
+<%@ page import="cn.onlinechat.dao.MemberDirectory,cn.onlinechat.service.MessagePager,java.util.regex.Pattern,java.util.Map,java.util.StringJoiner" %>
 <%
     response.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
     if ("members".equals(request.getParameter("view"))) {
-        List<Customer> members = MemberDirectory.list(application.getRealPath("/WEB-INF/data/school.mdb"));
+        List<Customer> members = MemberDirectory.list((String) application.getAttribute(AppContextListener.DATABASE_PATH));
 %>
 <div role="option" data-name="全体成员">全体成员</div>
 <%      for (Customer member : members) { %>
@@ -18,6 +18,31 @@
     }
     ChatRoom room = (ChatRoom) application.getAttribute(AppContextListener.CHAT_ROOM);
     Customer viewer = (Customer) session.getAttribute("customer");
+    if ("likes".equals(request.getParameter("view"))) {
+        int first, last;
+        try {
+            first = Integer.parseInt(request.getParameter("first"));
+            last = Integer.parseInt(request.getParameter("last"));
+            if (first <= 0 || first > last) throw new IllegalArgumentException();
+        } catch (IllegalArgumentException invalid) {
+            response.sendError(400);
+            return;
+        }
+%>
+<section id="likes" data-version="<%= room.getLikeVersion() %>">
+    <% for (Map.Entry<Integer, List<Customer>> entry : room.likes(first, last).entrySet()) {
+        StringJoiner names = new StringJoiner("、");
+        boolean liked = false;
+        for (Customer member : entry.getValue()) {
+            names.add(member.getName());
+            if (viewer.getAccount().equals(member.getAccount())) liked = true;
+        }
+    %>
+    <span data-id="<%= entry.getKey() %>" data-liked="<%= liked %>"><%= escape(names.toString()) %></span>
+    <% } %>
+</section>
+<%      return;
+    }
     boolean usersView = "users".equals(request.getParameter("view"));
     if (usersView) response.setHeader("Refresh", "10");
     String before = request.getParameter("before");
@@ -29,7 +54,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=room1">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=actions1">
     <title>聊天信息</title>
 </head>
 <body class="frame-page <%= usersView ? "members-view" : "messages-view" %>">
@@ -49,50 +74,64 @@
     <% } %>
 </section>
 <% } else { %>
-<jsp:useBean id="messagePager" class="cn.onlinechat.service.MessagePager" scope="application" />
 <%
     MessagePager.Page batch;
     try {
-        batch = messagePager.read(room, before, after);
+        batch = room.read(before, after);
     } catch (IllegalArgumentException invalidCursor) {
         response.sendError(400, "无效的消息游标");
         return;
     }
-    long messageId = batch.firstId;
     String myName = Pattern.quote(escape(viewer.getName()));
     Pattern mention = Pattern.compile("(?<!\\S)@(?:全体成员|" + myName + ")(?=\\s|$)");
     DateTimeFormatter timeFormat = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault());
     DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("M月d日").withZone(ZoneId.systemDefault()); %>
 <% if (!fragment) { %>
-<button type="button" id="older" class="history-control" <%= batch.firstId > batch.oldestId ? "" : "hidden" %>>向上滚动或点击加载更早消息</button>
+<button type="button" id="older" class="history-control" <%= batch.hasOlder ? "" : "hidden" %>>向上滚动或点击加载更早消息</button>
 <% } %>
-<section id="messages" aria-label="聊天消息" data-oldest="<%= batch.oldestId %>" data-newer="<%= batch.hasNewer %>">
+<section id="messages" aria-label="聊天消息" data-older="<%= batch.hasOlder %>" data-newer="<%= batch.hasNewer %>"
+         data-version="<%= room.getLikeVersion() %>">
     <% if (!fragment && batch.messages.isEmpty()) { %><p class="empty-state">暂无聊天消息</p><% } %>
     <% for (ChatMessage message : batch.messages) {
         String time = timeFormat.format(message.getSentAt());
         String day = dateFormat.format(message.getSentAt());
         if (message.isSystem()) {
     %>
-    <article class="system-message" data-id="<%= messageId++ %>" data-day="<%= day %>" title="<%= time %>"><%= escape(message.getText()) %></article>
+    <article class="system-message" data-id="<%= message.getId() %>" data-day="<%= day %>" title="<%= time %>"><%= escape(message.getText()) %></article>
     <%  } else {
         Customer sender = message.getSender();
         boolean mine = viewer.getAccount().equals(sender.getAccount());
         String name = escape(sender.getName());
         String text = mention.matcher(escape(message.getText())).replaceAll("<mark>$0</mark>");
     %>
-    <article class="message-row<%= mine ? " mine" : "" %>" data-id="<%= messageId++ %>" data-day="<%= day %>"
+    <article class="message-row<%= mine ? " mine" : "" %>" data-id="<%= message.getId() %>" data-day="<%= day %>"
              data-sender="<%= escape(sender.getAccount()) %>" data-sent="<%= message.getSentAt().getEpochSecond() %>">
         <div class="sender">
             <button type="button" class="mention-user" data-name="<%= name %>" title="点击 @ 该成员"><%= avatar(sender) %><%= name %></button>
             <time><%= time %></time>
         </div>
-        <div class="bubble" title="<%= name %> · <%= time %>"><%= text %></div>
+        <div class="bubble">
+            <% ChatMessage.Quote quote = message.getQuote();
+               if (quote != null) { %>
+            <div class="quoted-text" title="<%= escape(quote.text) %>"><%= escape(quote.name) %>：<%= escape(quote.text) %></div>
+            <% } %>
+            <div class="bubble-text" title="<%= name %> · <%= time %>"><%= text %></div>
+            <button type="button" class="like-chip" hidden><span aria-hidden="true">👍</span><span class="like-names"></span></button>
+            <div class="message-actions" role="group" aria-label="消息操作">
+                <button class="like-action" type="button" title="点赞" aria-label="点赞" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h3v11H3zM8 10c3-3 4-5 4-8 3 0 4 2 3 7h4a2 2 0 0 1 2 2.4l-1.6 7A3 3 0 0 1 16.5 21H8Z"/></svg>
+                </button>
+                <button class="reply-action" type="button" title="回复" aria-label="回复">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M4 4h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-5l-3 3-3-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 6v2.4h2.4V10Zm4.8 0v2.4h2.4V10Zm4.8 0v2.4H18V10Z"/></svg>
+                </button>
+            </div>
+        </div>
     </article>
     <% } } %>
 </section>
 <% if (fragment) return; %>
 <button type="button" id="latest" class="history-control" hidden></button>
-<script src="${pageContext.request.contextPath}/assets/history.js?v=room1"></script>
+<script src="${pageContext.request.contextPath}/assets/history.js?v=actions1"></script>
 <% } %>
 <script>
     document.addEventListener('click', function (event) {

@@ -138,6 +138,37 @@ iframe { display: block; border: none; width: 100%; height: 100%; min-height: 0;
 }
 .composer:focus-within { border-color: #7da4ff; box-shadow: 0 0 0 2px #3370ff0a; }
 .message-input { position: relative; }
+#reply-preview:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: #f4f6fa;
+    padding: 4px 6px 4px 10px;
+    border-radius: 5px;
+    margin-bottom: 8px;
+}
+#reply-preview span, .quoted-text {
+    border-left: 3px solid #96aed1;
+    padding-left: 9px;
+    font-size: 13px;
+    color: #596980;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#reply-preview button {
+    margin-left: auto;
+    flex: none;
+    height: 24px;
+    width: 24px;
+    padding: 0;
+    border: 0;
+    color: #687488;
+    background: none;
+    font-size: 20px;
+}
+#reply-preview button:hover { background: #e5eaf3; }
+.quoted-text { max-width: 420px; margin-bottom: 6px; }
 .message-input textarea {
     display: block;
     resize: none;
@@ -235,17 +266,63 @@ iframe { display: block; border: none; width: 100%; height: 100%; min-height: 0;
 .mention-user:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
 .sender .avatar { position: absolute; left: -50px; top: 0; }
 .bubble {
+    position: relative;
     width: fit-content;
-    max-width: min(78%, 800px);
+    max-width: min(78%, 800px, 100% - 76px);
     padding: 9px 14px;
     background: #eff0f2;
     border-radius: 10px;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-size: 16px;
     line-height: 1.5;
 }
 .mine .bubble { background: #d6e5ff; }
+.bubble-text { white-space: pre-wrap; }
+.message-actions {
+    position: absolute;
+    left: 100%;
+    top: 0;
+    display: flex;
+    padding-left: 5px;
+    opacity: 0;
+    pointer-events: none;
+}
+.bubble:hover .message-actions, .message-actions:has(:focus-visible) {
+    opacity: 1;
+    pointer-events: auto;
+}
+.message-actions button {
+    width: 31px;
+    height: 32px;
+    background: white;
+    color: #8c95a2;
+    padding: 0;
+    border: 1px solid #dce0e6;
+    border-radius: 5px 0 0 5px;
+}
+.message-actions button + button { border-left: 0; border-radius: 0 5px 5px 0; }
+.message-actions svg { width: 17px; height: 17px; fill: currentColor; }
+.message-actions button:hover, .like-action[aria-pressed="true"] { color: var(--blue); background: #f0f5ff; }
+.like-action[aria-busy="true"] { cursor: progress; }
+.like-chip[hidden] { display: none; }
+.like-chip {
+    height: auto;
+    max-width: 100%;
+    padding: 4px 10px;
+    margin-top: 8px;
+    gap: 7px;
+    background: #2028330d;
+    color: #586678;
+    border: 0;
+    border-radius: 14px;
+    font-size: 15px;
+    line-height: 1.3;
+    white-space: normal;
+    text-align: left;
+}
+.like-names { font-size: 13px; padding-left: 7px; border-left: 1px solid #687b983b; }
+.bubble:has(.like-action[aria-pressed="true"]) .like-chip { background: #3370ff26; }
+.like-chip:hover { box-shadow: inset 0 0 0 1px #3370ff4d; }
 .message-row.continued { padding-top: 5px; }
 .continued .sender { display: none; }
 .bubble mark { color: #1554bd; background: #c1dbff; border-radius: 3px; }

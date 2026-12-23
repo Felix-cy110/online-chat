@@ -6,7 +6,22 @@
     let polling = false;
     let unread = 0;
     let failed = false;
-    let oldest = Number(list.dataset.oldest);
+    // 提示消失后仍要从上次收到的游标继续，不能退回上一条发言。
+    let cursor = (list.lastElementChild && list.lastElementChild.dataset.id) || '0';
+
+    function scheduleNotices(container) {
+        for (const notice of container.querySelectorAll('.system-message')) {
+            window.setTimeout(function () {
+                const follow = atBottom();
+                const above = notice.getBoundingClientRect().bottom <= 0;
+                const height = root.scrollHeight;
+                notice.remove();
+                groupMessages();
+                if (follow) root.scrollTop = root.scrollHeight;
+                else if (above) root.scrollTop -= height - root.scrollHeight;
+            }, 60000);
+        }
+    }
 
     // 分页边界也参与分组，连续五分钟内同一个人的气泡共用头像。
     function groupMessages() {
@@ -21,16 +36,83 @@
         }
     }
 
-    async function fetchPage(direction, cursor) {
-        const response = await fetch('msgs.jsp?view=messages&' + direction + '=' + cursor);
+    async function request(url, options) {
+        const response = await fetch(url, options);
         if (response.redirected) {
             window.top.location.replace(response.url);
             throw new Error('登录已过期');
         }
         if (!response.ok) throw new Error('加载失败');
+        return response;
+    }
+
+    async function fetchPage(direction, cursor) {
+        const response = await request('msgs.jsp?view=messages&' + direction + '=' + cursor);
         const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
         return doc.getElementById('messages');
     }
+
+    // 仅在加载了其他消息或点赞状态改变时读取当前范围，空闲轮询无需查询点赞表。
+    let likeVersion;
+    let likeRequest = 0;
+    async function syncLikes() {
+        const rows = list.querySelectorAll('.message-row');
+        if (!rows.length) return;
+        const sequence = ++likeRequest;
+        likeVersion = undefined;
+        const response = await request('msgs.jsp?view=likes&first=' + rows[0].dataset.id +
+            '&last=' + rows[rows.length - 1].dataset.id);
+        const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+        if (sequence !== likeRequest) return;
+        const likes = doc.getElementById('likes');
+        const byId = new Map(Array.from(likes.children, item => [item.dataset.id, item]));
+        const follow = atBottom();
+        const anchor = !follow && Array.from(rows).find(row => row.getBoundingClientRect().bottom > 0);
+        const top = anchor && anchor.getBoundingClientRect().top;
+        for (const row of rows) {
+            const item = byId.get(row.dataset.id);
+            const liked = !!item && item.dataset.liked === 'true';
+            const action = row.querySelector('.like-action');
+            const chip = row.querySelector('.like-chip');
+            if (!item && chip.hidden) continue;
+            action.setAttribute('aria-pressed', String(liked));
+            action.title = chip.title = liked ? '取消点赞' : '点赞';
+            action.setAttribute('aria-label', action.title);
+            const names = chip.querySelector('.like-names');
+            const text = item ? item.textContent : '';
+            if (names.textContent !== text) names.textContent = text;
+            chip.hidden = !item;
+        }
+        likeVersion = likes.dataset.version;
+        if (follow) root.scrollTop = root.scrollHeight;
+        else if (anchor) root.scrollTop += anchor.getBoundingClientRect().top - top;
+    }
+
+    list.addEventListener('click', async function (event) {
+        const button = event.target.closest('.like-action, .like-chip, .reply-action');
+        if (!button) return;
+        const row = button.closest('.message-row');
+        const id = row.dataset.id;
+        if (button.matches('.reply-action')) {
+            const follow = atBottom();
+            window.parent.replyToMessage(id, row.querySelector('.mention-user').dataset.name,
+                row.querySelector('.bubble-text').textContent);
+            if (follow) root.scrollTop = root.scrollHeight;
+            return;
+        }
+        const action = row.querySelector('.like-action');
+        if (action.getAttribute('aria-busy') === 'true') return;
+        action.setAttribute('aria-busy', 'true');
+        try {
+            const liked = action.getAttribute('aria-pressed') !== 'true';
+            await request('chatAction', {method: 'POST', body: new URLSearchParams({action: 'like', id, liked})});
+            await syncLikes();
+        } catch (error) {
+            window.parent.showNotice('未能更新点赞状态，请稍后重试。');
+        } finally {
+            action.removeAttribute('aria-busy');
+        }
+    });
 
     async function loadOlder() {
         if (older.hidden || older.disabled) return;
@@ -44,10 +126,10 @@
             const top = content.getBoundingClientRect().top;
             list.prepend(...page.children);
             groupMessages();
-            oldest = Math.max(oldest, Number(page.dataset.oldest));
-            older.hidden = Number(list.firstElementChild.dataset.id) <= oldest;
+            older.hidden = page.dataset.older !== 'true';
             older.textContent = '向上滚动或点击加载更早消息';
             root.scrollTop += content.getBoundingClientRect().top - top;
+            syncLikes().catch(showRefreshError);
         } catch (error) {
             older.textContent = '历史消息加载失败，点击重试';
         } finally {
@@ -65,24 +147,34 @@
         latest.textContent = failed ? '更新失败，点击重试' : unread + ' 条新消息 ↓';
     }
 
+    function showRefreshError() {
+        failed = true;
+        updateNotice();
+    }
+
     async function poll() {
         if (polling) return;
         polling = true;
         try {
             let more;
+            let received = false;
             do {
-                const last = list.lastElementChild;
-                const page = await fetchPage('after', (last && last.dataset.id) || '0');
+                const page = await fetchPage('after', cursor);
                 const follow = atBottom();
                 if (page.childElementCount) {
-                    if (last && !last.dataset.id) last.remove();
-                    unread += page.childElementCount;
+                    const empty = list.querySelector('.empty-state');
+                    if (empty) empty.remove();
+                    scheduleNotices(page);
+                    cursor = page.lastElementChild.dataset.id;
+                    const count = page.querySelectorAll('.message-row').length;
+                    received = received || count > 0;
+                    unread += count;
                     list.append(...page.children);
                     groupMessages();
-                    oldest = Math.max(oldest, Number(page.dataset.oldest));
                     if (follow) root.scrollTop = root.scrollHeight;
                 }
                 more = page.dataset.newer === 'true';
+                if (!more && (received || likeVersion !== page.dataset.version)) await syncLikes();
             } while (more);
             failed = false;
         } catch (error) {
@@ -93,8 +185,10 @@
         }
     }
 
+    scheduleNotices(list);
     groupMessages();
     root.scrollTop = root.scrollHeight;
+    syncLikes().catch(showRefreshError);
     window.addEventListener('wheel', function (event) {
         if (event.deltaY < 0 && root.scrollTop === 0) loadOlder();
     }, {passive: true});
@@ -107,15 +201,6 @@
         if (root.scrollTop <= 24) loadOlder();
         if (!atBottom()) return;
         if (unread) updateNotice();
-        // 在读历史消息时不移除任何行，回到底部后再清理已过期的记录。
-        if (!older.disabled && list.firstElementChild && Number(list.firstElementChild.dataset.id) < oldest) {
-            while (list.firstElementChild && Number(list.firstElementChild.dataset.id) < oldest) {
-                list.firstElementChild.remove();
-            }
-            if (list.firstElementChild && Number(list.firstElementChild.dataset.id) === oldest) older.hidden = true;
-            groupMessages();
-            root.scrollTop = root.scrollHeight;
-        }
     });
     window.setInterval(poll, 10000);
 })();

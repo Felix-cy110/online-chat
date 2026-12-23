@@ -1,9 +1,10 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ page import="cn.onlinechat.model.Customer" %>
+<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.ChatMessage" %>
 <%@ include file="/WEB-INF/html.jspf" %>
 <%@ include file="/WEB-INF/avatar.jspf" %>
 <%
     Customer customer = (Customer) session.getAttribute("customer");
+    ChatMessage.Quote quote = (ChatMessage.Quote) request.getAttribute("quote");
     if (customer == null) { response.sendRedirect(request.getContextPath() + "/loginForm.jsp"); return; }
 %>
 <!DOCTYPE html>
@@ -12,10 +13,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>聊天室 · 在线交流系统</title>
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=room1">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=actions1">
     <script defer src="${pageContext.request.contextPath}/assets/mentions.js?v=room1"></script>
 </head>
 <body class="chat-page">
+<%@ include file="/WEB-INF/notice.jspf" %>
 <main class="chat-shell">
     <header class="chat-header">
         <svg class="room-icon" viewBox="0 0 36 36" fill="none" aria-hidden="true">
@@ -38,11 +40,16 @@
             <iframe src="${pageContext.request.contextPath}/msgs.jsp?view=users" title="当前在线用户"></iframe>
         </aside>
         <form class="composer" action="${pageContext.request.contextPath}/chatAction" method="post">
+            <input type="hidden" name="replyTo" value="<%= quote == null ? "" : quote.id %>">
+            <div id="reply-preview" <%= quote == null ? "hidden" : "" %>>
+                <span aria-live="polite"><%= quote == null ? "" : "回复 " + escape(quote.name) + "：" + escape(quote.text) %></span>
+                <button type="button" title="取消回复" aria-label="取消回复">×</button>
+            </div>
             <div class="message-input">
                 <div id="mentions" role="listbox" aria-label="选择要提及的成员" hidden></div>
                 <textarea aria-label="输入聊天信息" name="msg" maxlength="500" placeholder="输入消息，使用 @ 提及成员"
                           aria-autocomplete="list" aria-controls="mentions" aria-haspopup="listbox"
-                          autocomplete="off" rows="2" required autofocus></textarea>
+                          autocomplete="off" rows="2" required autofocus><%= escape((String) request.getAttribute("draft")) %></textarea>
             </div>
             <div class="composer-tools">
                 <button type="button" id="mention-trigger" title="提及成员" aria-label="提及成员" aria-controls="mentions" aria-expanded="false">@</button>
@@ -55,6 +62,20 @@
     </div>
 </main>
 <script>
+    const preview = document.getElementById('reply-preview');
+    const composer = document.querySelector('.composer');
+    window.replyToMessage = function (id, name, text) {
+        composer.elements.replyTo.value = id;
+        preview.querySelector('span').textContent = id ? '回复 ' + name + '：' + text : '';
+        preview.hidden = !id;
+        composer.elements.msg.focus();
+    };
+    preview.querySelector('button').addEventListener('click', () => window.replyToMessage(''));
+    composer.elements.msg.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && !event.isComposing && !preview.hidden && document.getElementById('mentions').hidden) {
+            window.replyToMessage('');
+        }
+    });
     const toggle = document.getElementById('toggle-members');
     const panel = document.getElementById('members-panel');
     toggle.addEventListener('click', function () {

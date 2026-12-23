@@ -1,6 +1,6 @@
 # 在线交流系统
 
-根据《Java Web 程序设计》在线交流系统案例实现，使用 Java 8、Servlet/JSP、Tomcat 8.5/9 和 Microsoft Access 数据库。项目不依赖 Maven，适合在 IntelliJ IDEA 中按普通 Java Web 项目导入和运行。Access 数据文件为 `WEB-INF/data/school.mdb`，数据表为 `T_CUSTOMER(ACCOUNT, PASSWORD, CNAME)`。
+根据《Java Web 程序设计》在线交流系统案例实现，使用 Java 8、Servlet/JSP、Tomcat 8.5/9 和 Microsoft Access 数据库。项目不依赖 Maven，适合在 IntelliJ IDEA 中按普通 Java Web 项目导入和运行。
 
 ## 功能
 
@@ -9,8 +9,9 @@
 - 登录成功后进入公共聊天室，未登录访问聊天页面会跳回登录页
 - 桌面聊天室铺满窗口，右上角可以收起或展开在线成员栏。头像使用姓名的前两个字，颜色按账号固定
 - 自己的消息为浅蓝色，其他人的为浅灰色；同一人五分钟内的连续消息共用头像。回车发送，Shift + Enter 换行
-- 首次显示最新 20 条聊天记录，向上滚到顶部按游标加载更早的 20 条，包含上下线消息
+- 聊天记录写入 Access，重新登录或重启后仍可查看。首次显示最新 20 条，向上滚到顶部按消息编号加载更早的 20 条。上下线提示只临时显示，不写入数据库、不占分页名额
 - 每 10 秒增量获取新消息并刷新在线名单。翻看历史记录时保持阅读位置，点击新消息提示可回到底部
+- 鼠标移到消息气泡上，右侧可选择点赞或回复。再次点击点赞按钮或点赞名单可取消自己的赞。回复时输入框上方显示引用，点 × 或按 Esc 取消引用并保留草稿
 - 输入 @ 后可按姓名或账号查找所有已注册成员，也可选择「全体成员」。用鼠标或上下键和回车选人，Esc 关闭列表。点击聊天记录或在线名单中的蓝色姓名也能插入 @姓名
 - 显示用户上线、下线提示，退出登录或 session 过期后从在线名单移除
 - 同一账号不允许同时重复登录
@@ -23,7 +24,15 @@
 - Apache Tomcat 8.5 或 9
 - 项目已附带 UCanAccess JDBC 驱动及其依赖 jar，用于在 macOS/Windows 上通过 JDBC 读写 Access `.mdb` 文件
 
-项目不需要 Maven。项目已经包含 UCanAccess 及其依赖 jar。打开项目后，将 Project SDK 和语言级别设为 JDK 8，将 `src` 标记为 Sources Root，将 `web` 配置为 Web Resource Directory，并创建 Web Application: Exploded artifact。运行配置选择 Tomcat 8.5 或 9，部署该 exploded artifact。第一次启动时会创建 Access 格式的 `WEB-INF/data/school.mdb`，建立 `T_CUSTOMER` 表并写入演示账号。
+项目不需要 Maven。项目已经包含 UCanAccess 及其依赖 jar。打开项目后，将 Project SDK 和语言级别设为 JDK 8，将 `src` 标记为 Sources Root，将 `web` 配置为 Web Resource Directory，并创建 Web Application: Exploded artifact。运行配置选择 Tomcat 8.5 或 9，部署该 exploded artifact。
+
+## 数据保存
+
+运行库默认位于启动 Tomcat 的用户主目录下的 `.online-chat/school.mdb`，也可以通过 JVM 参数 `-Donlinechat.dataDir=/绝对路径/数据目录` 指定独立目录。首次启动时，程序会把部署目录中的 `WEB-INF/data/school.mdb` 复制到运行目录，保留已有账号；若没有模板则创建空库。已有运行库不会被模板覆盖。旧版本升级前如需重新部署，请先备份旧部署中的数据库并将其复制到运行目录。
+
+- `T_CUSTOMER` 保存账号、密码和姓名；`T_MESSAGE` 保存消息编号、发送账号、发送时的姓名、正文和时间。
+- 启动时自动补建 `T_MESSAGE_REPLY`（回复与原消息的编号）和 `T_MESSAGE_LIKE`（消息编号、点赞账号和姓名）。旧消息也可以回复和点赞，临时的上下线提示除外。
+- 每个运行库仅供一个 Tomcat 实例使用。备份时请先关闭服务，再复制运行库。请勿将含实际账号和消息的文件提交到公开仓库。
 
 打开应用根路径后登录：
 
@@ -40,7 +49,7 @@
 
 ```text
 src/cn/onlinechat/
-  dao/       JDBC 用户查询
+  dao/       JDBC 用户查询、消息写入与分页
   model/     用户和聊天消息
   service/   应用级在线用户及消息状态
   web/       Servlet、Filter 和生命周期监听器
@@ -54,4 +63,4 @@ web/
 
 ## 说明
 
-演示账号密码保存在本地 Access 数据库中，适用于课程练习。正式环境应改用密码哈希和更严格的账号管理。消息保存在应用内存中，最多保留最近 300 条，Tomcat 重启后会清空。UCanAccess 相关许可文本位于 `web/WEB-INF/licenses/`。
+演示账号密码保存在本地 Access 数据库中，适用于课程练习。正式环境应改用密码哈希和更严格的账号管理。UCanAccess 相关许可文本位于 `web/WEB-INF/licenses/`。

@@ -1,8 +1,10 @@
 package cn.onlinechat.service;
 
+import cn.onlinechat.dao.MessageDao;
 import cn.onlinechat.model.ChatMessage;
 import cn.onlinechat.model.Customer;
 
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -11,9 +13,18 @@ import java.util.List;
 import java.util.Map;
 
 public class ChatRoom {
-    private static final int MAX_MESSAGES = 300;
+    private final MessageDao dao;
+    private final MessagePager pager;
+    private int lastId;
+    private long likeVersion;
     private final Map<String, Customer> online = new LinkedHashMap<String, Customer>();
-    private final List<ChatMessage> messages = new ArrayList<ChatMessage>();
+    private final List<ChatMessage> notices = new ArrayList<>();
+
+    public ChatRoom(MessageDao dao) throws SQLException {
+        this.dao = dao;
+        this.pager = new MessagePager(dao);
+        this.lastId = dao.latestId();
+    }
 
     public synchronized boolean join(String sessionId, Customer customer) {
         if (online.containsKey(sessionId)) return true;
@@ -30,13 +41,35 @@ public class ChatRoom {
         if (customer != null) addSystem(customer.getName() + " 下线了");
     }
 
-    public synchronized void post(String sessionId, String text) {
-        Customer customer = online.get(sessionId);
-        if (customer != null) add(new ChatMessage(customer, text, Instant.now()));
+    public synchronized void post(String sessionId, String text, ChatMessage.Quote quote) throws SQLException {
+        // 消息与提示共用递增游标；只有 Access 写入成功才发布新消息。
+        dao.insert(new ChatMessage(lastId + 1, member(sessionId), text, Instant.now(), quote));
+        lastId++;
     }
 
-    public synchronized List<ChatMessage> getMessages() {
-        return Collections.unmodifiableList(new ArrayList<ChatMessage>(messages));
+    private Customer member(String sessionId) {
+        Customer customer = online.get(sessionId);
+        if (customer == null) throw new IllegalStateException("用户不在线");
+        return customer;
+    }
+
+    public ChatMessage.Quote quote(int id) throws SQLException {
+        return dao.quote(id);
+    }
+
+    public synchronized void setLike(String sessionId, int id, boolean liked) throws SQLException {
+        if (dao.setLike(id, member(sessionId), liked)) likeVersion++;
+    }
+
+    public synchronized long getLikeVersion() { return likeVersion; }
+
+    public synchronized Map<Integer, List<Customer>> likes(int first, int last) throws SQLException {
+        return dao.likes(first, last);
+    }
+
+    public synchronized MessagePager.Page read(String before, String after) throws SQLException {
+        expireNotices();
+        return pager.read(before, after, lastId, notices);
     }
 
     public synchronized List<Customer> getOnlineUsers() {
@@ -44,11 +77,12 @@ public class ChatRoom {
     }
 
     private void addSystem(String text) {
-        add(new ChatMessage(null, text, Instant.now()));
+        expireNotices();
+        notices.add(new ChatMessage(++lastId, null, text, Instant.now()));
     }
 
-    private void add(ChatMessage message) {
-        messages.add(message);
-        if (messages.size() > MAX_MESSAGES) messages.remove(0);
+    private void expireNotices() {
+        Instant cutoff = Instant.now().minusSeconds(60);
+        notices.removeIf(notice -> notice.getSentAt().isBefore(cutoff));
     }
 }
