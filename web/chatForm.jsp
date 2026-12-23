@@ -1,6 +1,7 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
 <%@ page import="cn.onlinechat.model.Customer" %>
 <%@ include file="/WEB-INF/html.jspf" %>
+<%@ include file="/WEB-INF/avatar.jspf" %>
 <%
     Customer customer = (Customer) session.getAttribute("customer");
     if (customer == null) { response.sendRedirect(request.getContextPath() + "/loginForm.jsp"); return; }
@@ -11,35 +12,56 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>聊天室 · 在线交流系统</title>
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=mentions1">
-    <script defer src="${pageContext.request.contextPath}/assets/mentions.js"></script>
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=room1">
+    <script defer src="${pageContext.request.contextPath}/assets/mentions.js?v=room1"></script>
 </head>
 <body class="chat-page">
 <main class="chat-shell">
     <header class="chat-header">
-        <h1>在线交流系统</h1>
-        <span>欢迎，<%= escape(customer.getName()) %></span>
-        <a href="${pageContext.request.contextPath}/logoutAction">退出登录</a>
+        <svg class="room-icon" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+            <rect width="36" height="36" rx="10" fill="#3370ff"/>
+            <path d="M8 13a5 5 0 0 1 5-5h10a5 5 0 0 1 5 5v7a5 5 0 0 1-5 5h-6l-6 4v-4.4A5 5 0 0 1 8 20Z" fill="white"/>
+            <path d="M13 14h10m-10 5h6" stroke="#3370ff" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <h1>公共聊天室</h1>
+        <button type="button" id="toggle-members" aria-controls="members-panel" aria-expanded="true" title="收起在线成员" aria-label="在线成员">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg>
+        </button>
+        <div class="viewer"><%= avatar(customer) %><span><%= escape(customer.getName()) %></span></div>
+        <a href="${pageContext.request.contextPath}/logoutAction">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m6-13 5 5-5 5M9 12h12"/></svg>退出登录
+        </a>
     </header>
     <div class="chat-layout">
-        <section class="conversation-panel">
-            <h2>聊天消息<small>上滑查看历史消息 · 每 10 秒更新</small></h2>
-            <iframe src="${pageContext.request.contextPath}/msgs.jsp?view=messages" title="聊天消息"></iframe>
-        </section>
-        <aside class="online-panel">
-            <h2>当前在线</h2>
+        <iframe class="conversation-panel" src="${pageContext.request.contextPath}/msgs.jsp?view=messages" title="聊天消息"></iframe>
+        <aside class="online-panel" id="members-panel" aria-label="在线成员">
             <iframe src="${pageContext.request.contextPath}/msgs.jsp?view=users" title="当前在线用户"></iframe>
         </aside>
         <form class="composer" action="${pageContext.request.contextPath}/chatAction" method="post">
             <div class="message-input">
                 <div id="mentions" role="listbox" aria-label="选择要提及的成员" hidden></div>
-                <input aria-label="输入聊天信息" name="msg" maxlength="500" placeholder="输入消息，@ 提及成员，回车发送"
-                       role="combobox" aria-autocomplete="list" aria-controls="mentions" aria-expanded="false"
-                       autocomplete="off" required autofocus>
+                <textarea aria-label="输入聊天信息" name="msg" maxlength="500" placeholder="输入消息，使用 @ 提及成员"
+                          aria-autocomplete="list" aria-controls="mentions" aria-haspopup="listbox"
+                          autocomplete="off" rows="2" required autofocus></textarea>
             </div>
-            <button type="submit">发送</button>
+            <div class="composer-tools">
+                <button type="button" id="mention-trigger" title="提及成员" aria-label="提及成员" aria-controls="mentions" aria-expanded="false">@</button>
+                <small>Enter 发送，Shift + Enter 换行</small>
+                <button type="submit" class="send">发送
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10 14m11-11-7 18-4-7-7-4z"/></svg>
+                </button>
+            </div>
         </form>
     </div>
 </main>
+<script>
+    const toggle = document.getElementById('toggle-members');
+    const panel = document.getElementById('members-panel');
+    toggle.addEventListener('click', function () {
+        panel.hidden = !panel.hidden;
+        toggle.setAttribute('aria-expanded', String(!panel.hidden));
+        toggle.title = panel.hidden ? '展开在线成员' : '收起在线成员';
+    });
+</script>
 </body>
 </html>

@@ -21,18 +21,18 @@ public class ChatRoom {
             if (existing.getAccount().equals(customer.getAccount())) return false;
         }
         online.put(sessionId, customer);
-        addSystem(customer.getName() + " 上线啦！");
+        addSystem(customer.getName() + " 上线了");
         return true;
     }
 
     public synchronized void leave(String sessionId) {
         Customer customer = online.remove(sessionId);
-        if (customer != null) addSystem(customer.getName() + " 下线啦！");
+        if (customer != null) addSystem(customer.getName() + " 下线了");
     }
 
     public synchronized void post(String sessionId, String text) {
         Customer customer = online.get(sessionId);
-        if (customer != null) add(new ChatMessage(customer.getName(), text, Instant.now(), false));
+        if (customer != null) add(new ChatMessage(customer, text, Instant.now()));
     }
 
     public synchronized List<ChatMessage> getMessages() {
@@ -44,7 +44,7 @@ public class ChatRoom {
     }
 
     private void addSystem(String text) {
-        add(new ChatMessage("系统", text, Instant.now(), true));
+        add(new ChatMessage(null, text, Instant.now()));
     }
 
     private void add(ChatMessage message) {

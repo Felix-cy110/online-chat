@@ -1,5 +1,6 @@
 (function () {
-    const input = document.querySelector('.composer input');
+    const input = document.querySelector('.composer textarea');
+    const trigger = document.getElementById('mention-trigger');
     const menu = document.getElementById('mentions');
     let matches = [];
     let active = 0;
@@ -14,7 +15,7 @@
 
     function close() {
         menu.hidden = true;
-        input.setAttribute('aria-expanded', 'false');
+        trigger.setAttribute('aria-expanded', 'false');
         input.removeAttribute('aria-activedescendant');
     }
 
@@ -38,7 +39,7 @@
         });
         if (!matches.length) return close();
         menu.hidden = false;
-        input.setAttribute('aria-expanded', 'true');
+        trigger.setAttribute('aria-expanded', 'true');
         active = 0;
         select(0);
     }
@@ -85,6 +86,15 @@
         input.setRangeText(text, start, end, 'end');
     };
 
+    trigger.addEventListener('mousedown', event => event.preventDefault());
+    trigger.addEventListener('click', function () {
+        input.focus();
+        if (!menu.hidden) return close();
+        if (!query() && input.value.length < input.maxLength) {
+            input.setRangeText('@', input.selectionStart, input.selectionEnd, 'end');
+        }
+        update();
+    });
     menu.addEventListener('mousedown', event => event.preventDefault());
     menu.addEventListener('click', function (event) {
         const option = event.target.closest('[role="option"]');
@@ -95,6 +105,12 @@
     input.addEventListener('blur', close);
     input.addEventListener('keydown', function (event) {
         if (event.isComposing || event.keyCode === 229) return;
+        if (event.key === 'Enter' && !event.shiftKey && menu.hidden) {
+            event.preventDefault();
+            if (input.value.trim()) input.form.requestSubmit();
+            return;
+        }
+        if (event.key === 'Enter' && event.shiftKey) return;
         if (event.key === 'Escape' && (!menu.hidden || loading)) {
             dismissed = true;
             close();

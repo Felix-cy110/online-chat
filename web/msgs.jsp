@@ -1,6 +1,7 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
 <%@ page import="cn.onlinechat.model.ChatMessage,cn.onlinechat.model.Customer,cn.onlinechat.service.ChatRoom,cn.onlinechat.web.AppContextListener,java.time.ZoneId,java.time.format.DateTimeFormatter,java.util.List" %>
 <%@ include file="/WEB-INF/html.jspf" %>
+<%@ include file="/WEB-INF/avatar.jspf" %>
 <%@ page import="cn.onlinechat.dao.MemberDirectory,cn.onlinechat.service.MessagePager,java.util.regex.Pattern" %>
 <%
     response.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
@@ -16,6 +17,7 @@
         return;
     }
     ChatRoom room = (ChatRoom) application.getAttribute(AppContextListener.CHAT_ROOM);
+    Customer viewer = (Customer) session.getAttribute("customer");
     boolean usersView = "users".equals(request.getParameter("view"));
     if (usersView) response.setHeader("Refresh", "10");
     String before = request.getParameter("before");
@@ -27,22 +29,23 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=pages1">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=room1">
     <title>聊天信息</title>
 </head>
-<body class="frame-page">
+<body class="frame-page <%= usersView ? "members-view" : "messages-view" %>">
 <% }
    if (usersView) {
     List<Customer> users = room.getOnlineUsers(); %>
 <section id="users" aria-label="在线用户">
-    <p class="user-total"><%= users.size() %> 人在线</p>
+    <h2 class="user-total">在线成员 <span><%= users.size() %></span></h2>
     <% for (Customer user : users) { %>
-    <div class="online-user">
-        <button type="button" class="mention-user" title="点击 @ 该成员"><%= escape(user.getName()) %></button>
-        <% if (!user.getName().equals(user.getAccount())) { %>
-        <small><%= escape(user.getAccount()) %></small>
-        <% } %>
-    </div>
+    <button type="button" class="online-user mention-user" data-name="<%= escape(user.getName()) %>" title="点击 @ 该成员">
+        <%= avatar(user) %>
+        <span class="member-info">
+            <span><%= escape(user.getName()) %><% if (viewer.getAccount().equals(user.getAccount())) { %><em>我</em><% } %></span>
+            <% if (!user.getName().equals(user.getAccount())) { %><small><%= escape(user.getAccount()) %></small><% } %>
+        </span>
+    </button>
     <% } %>
 </section>
 <% } else { %>
@@ -56,35 +59,45 @@
         return;
     }
     long messageId = batch.firstId;
-    Customer viewer = (Customer) session.getAttribute("customer");
     String myName = Pattern.quote(escape(viewer.getName()));
     Pattern mention = Pattern.compile("(?<!\\S)@(?:全体成员|" + myName + ")(?=\\s|$)");
-    DateTimeFormatter timeFormat = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()); %>
+    DateTimeFormatter timeFormat = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault());
+    DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("M月d日").withZone(ZoneId.systemDefault()); %>
 <% if (!fragment) { %>
 <button type="button" id="older" class="history-control" <%= batch.firstId > batch.oldestId ? "" : "hidden" %>>向上滚动或点击加载更早消息</button>
 <% } %>
 <section id="messages" aria-label="聊天消息" data-oldest="<%= batch.oldestId %>" data-newer="<%= batch.hasNewer %>">
     <% if (!fragment && batch.messages.isEmpty()) { %><p class="empty-state">暂无聊天消息</p><% } %>
     <% for (ChatMessage message : batch.messages) {
-        String text = escape(message.getText());
-        if (!message.isSystem()) text = mention.matcher(text).replaceAll("<mark>$0</mark>");
+        String time = timeFormat.format(message.getSentAt());
+        String day = dateFormat.format(message.getSentAt());
+        if (message.isSystem()) {
     %>
-    <article data-id="<%= messageId++ %>" class="message-row<%= message.isSystem() ? " system-message" : "" %>">
-        <time><%= timeFormat.format(message.getSentAt()) %></time>
-        <div>
-            <% if (!message.isSystem()) { %><button type="button" class="mention-user" title="点击 @ 该成员"><%= escape(message.getSender()) %></button>：<% } %><span><%= text %></span>
+    <article class="system-message" data-id="<%= messageId++ %>" data-day="<%= day %>" title="<%= time %>"><%= escape(message.getText()) %></article>
+    <%  } else {
+        Customer sender = message.getSender();
+        boolean mine = viewer.getAccount().equals(sender.getAccount());
+        String name = escape(sender.getName());
+        String text = mention.matcher(escape(message.getText())).replaceAll("<mark>$0</mark>");
+    %>
+    <article class="message-row<%= mine ? " mine" : "" %>" data-id="<%= messageId++ %>" data-day="<%= day %>"
+             data-sender="<%= escape(sender.getAccount()) %>" data-sent="<%= message.getSentAt().getEpochSecond() %>">
+        <div class="sender">
+            <button type="button" class="mention-user" data-name="<%= name %>" title="点击 @ 该成员"><%= avatar(sender) %><%= name %></button>
+            <time><%= time %></time>
         </div>
+        <div class="bubble" title="<%= name %> · <%= time %>"><%= text %></div>
     </article>
-    <% } %>
+    <% } } %>
 </section>
 <% if (fragment) return; %>
 <button type="button" id="latest" class="history-control" hidden></button>
-<script src="${pageContext.request.contextPath}/assets/history.js"></script>
+<script src="${pageContext.request.contextPath}/assets/history.js?v=room1"></script>
 <% } %>
 <script>
     document.addEventListener('click', function (event) {
         const user = event.target.closest('.mention-user');
-        if (user && window.parent.addMention) window.parent.addMention(user.textContent);
+        if (user && window.parent.addMention) window.parent.addMention(user.dataset.name);
     });
 </script>
 </body>
