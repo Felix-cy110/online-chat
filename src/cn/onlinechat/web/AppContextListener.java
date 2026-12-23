@@ -47,6 +47,10 @@ public class AppContextListener implements ServletContextListener {
             try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
                 insertDemoUserIfMissing(connection, "0001", "123456", "李方");
                 insertDemoUserIfMissing(connection, "0002", "123456", "王伟");
+                insertDemoUserIfMissing(connection, "chenyang", "123456", "chenyang");
+                insertDemoUserIfMissing(connection, "likuankuan", "123456", "likuankuan");
+                insertDemoUserIfMissing(connection, "ruchengguang", "123456", "ruchengguang");
+                insertDemoUserIfMissing(connection, "wanghuijie", "123456", "wanghuijie");
             }
             context.setAttribute(CUSTOMER_DAO, new CustomerDao(jdbcUrl));
             context.setAttribute(CHAT_ROOM, new ChatRoom());
