@@ -3,4 +3,3 @@ target/
 *.class
 *.iml
 .idea/workspace.xml
-web/WEB-INF/data/
