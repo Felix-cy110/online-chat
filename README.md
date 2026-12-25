@@ -22,6 +22,12 @@
 - 同一账号不允许同时重复登录
 - 所有用户输入在页面输出时进行 HTML 转义
 
+## 本地快速启动
+
+在项目根目录执行 `make dev-gui`，自动编译 Java、部署网页并在前台启动 Tomcat。启动后访问 http://localhost:8080/online-chat/ ，按 Ctrl+C 停止。
+
+默认使用本机 `/tmp/online-chat-run` 下的 JDK 8 和 Tomcat。安装位置不同时可执行 `make dev-gui JDK8_HOME=/path/to/jdk8 TOMCAT_HOME=/path/to/tomcat`。
+
 ## 运行要求
 
 - JDK 8
