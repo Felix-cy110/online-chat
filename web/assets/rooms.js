@@ -54,11 +54,38 @@
         announcement: ''
     };
 
+    let totalUnread = 0;
+
+    function readTotalUnread(root) {
+        const summary = root && root.querySelector('.sidebar-summary');
+        const value = summary ? Number(summary.dataset.totalUnread || '0') : 0;
+        return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+    }
+
+    function updateDocumentTitle() {
+        const base = (currentMeta && currentMeta.name ? currentMeta.name : (roomTitle ? roomTitle.textContent : '')) + ' · 在线交流系统';
+        const prefix = totalUnread > 0 ? '(' + (totalUnread > 99 ? '99+' : totalUnread) + ') ' : '';
+        document.title = prefix + base;
+    }
+
+    function updateToggleRoomsLabel() {
+        if (!toggleRooms || !roomsPanel) return;
+        const base = roomsPanel.hidden ? '展开房间列表' : '收起房间列表';
+        toggleRooms.title = totalUnread > 0 ? base + '（' + (totalUnread > 99 ? '99+' : totalUnread) + ' 条未读消息）' : base;
+    }
+
+    function applyUnreadSummary(total) {
+        totalUnread = total;
+        if (toggleRooms) toggleRooms.classList.toggle('has-unread', total > 0);
+        updateToggleRoomsLabel();
+        updateDocumentTitle();
+    }
+
     function applyMeta(meta) {
         if (!meta) return;
         currentMeta = meta;
         if (roomTitle) roomTitle.textContent = meta.name;
-        document.title = meta.name + ' · 在线交流系统';
+        updateDocumentTitle();
         if (meta.type === 'dm') {
             if (dmPeerStatus) {
                 dmPeerStatus.textContent = meta.peerOnline ? '在线' : '离线';
@@ -85,9 +112,10 @@
         toggleRooms.addEventListener('click', function () {
             roomsPanel.hidden = !roomsPanel.hidden;
             toggleRooms.setAttribute('aria-expanded', String(!roomsPanel.hidden));
-            toggleRooms.title = roomsPanel.hidden ? '展开房间列表' : '收起房间列表';
+            updateToggleRoomsLabel();
         });
     }
+    applyUnreadSummary(readTotalUnread(roomsList));
 
     function openDialog(dialog, focusSelector) {
         if (!dialog || !dialog.showModal) return;
@@ -326,6 +354,7 @@
             roomsList.scrollTop = scrollTop;
             const synced = readMeta(roomsList);
             if (synced) applyMeta(synced);
+            applyUnreadSummary(readTotalUnread(roomsList));
         } catch (error) {
             // 保持现有列表，等待下次轮询重试。
         } finally {

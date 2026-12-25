@@ -1,5 +1,5 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.ChatMessage,cn.onlinechat.model.Room,cn.onlinechat.service.ChatRoom,cn.onlinechat.web.AppContextListener,java.net.URLEncoder,java.time.ZoneId,java.time.format.DateTimeFormatter,java.util.Set,java.util.UUID" %>
+<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.ChatMessage,cn.onlinechat.model.Room,cn.onlinechat.service.ChatRoom,cn.onlinechat.web.AppContextListener,java.net.URLEncoder,java.time.ZoneId,java.time.format.DateTimeFormatter,java.util.List,java.util.Set,java.util.UUID" %>
 <%@ include file="/WEB-INF/html.jspf" %>
 <%@ include file="/WEB-INF/avatar.jspf" %>
 <%
@@ -36,7 +36,9 @@
     request.setAttribute("currentRoomObj", currentRoomObj);
     request.setAttribute("myDms", chatRoom.listUserDms(customer.getAccount(), roomNo));
     request.setAttribute("onlineAccounts", onlineAccounts);
-    request.setAttribute("myRooms", chatRoom.listUserRooms(customer.getAccount()));
+    List<Room> myRooms = chatRoom.listUserRooms(customer.getAccount());
+    request.setAttribute("myRooms", myRooms);
+    request.setAttribute("roomUnreadCounts", chatRoom.unreadCountsForRooms(customer.getAccount(), myRooms, roomNo));
     request.setAttribute("pendingCounts", chatRoom.pendingRequestCountsForOwner(customer.getAccount()));
     request.setAttribute("myApplications", chatRoom.listUserApplications(customer.getAccount()));
     String encodedRoom = URLEncoder.encode(roomNo, "UTF-8");
@@ -49,11 +51,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><%= escape(currentRoomObj.name) %> · 在线交流系统</title>
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=dm1">
-    <script defer src="${pageContext.request.contextPath}/assets/profile.js?v=dm1"></script>
-    <script defer src="${pageContext.request.contextPath}/assets/mentions.js?v=dm1"></script>
-    <script defer src="${pageContext.request.contextPath}/assets/attachments.js?v=dm1"></script>
-    <script defer src="${pageContext.request.contextPath}/assets/rooms.js?v=dm1"></script>
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=dm2">
+    <script defer src="${pageContext.request.contextPath}/assets/profile.js?v=dm2"></script>
+    <script defer src="${pageContext.request.contextPath}/assets/mentions.js?v=dm2"></script>
+    <script defer src="${pageContext.request.contextPath}/assets/attachments.js?v=dm2"></script>
+    <script defer src="${pageContext.request.contextPath}/assets/rooms.js?v=dm2"></script>
 </head>
 <body class="chat-page" data-room="<%= escape(roomNo) %>" data-room-type="<%= isDm ? "dm" : isCustomRoom ? "room" : "public" %>" data-room-token="<%= escape(roomToken) %>">
 <%@ include file="/WEB-INF/notice.jspf" %>

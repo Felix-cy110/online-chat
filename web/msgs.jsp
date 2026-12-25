@@ -115,7 +115,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=dm1">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=dm2">
     <title>聊天信息</title>
 </head>
 <body class="frame-page <%= usersView ? "members-view" : "messages-view" %>">
@@ -305,7 +305,7 @@
 </section>
 <% if (fragment) return; %>
 <button type="button" id="latest" class="history-control" hidden></button>
-<script src="${pageContext.request.contextPath}/assets/history.js?v=dm1"></script>
+<script src="${pageContext.request.contextPath}/assets/history.js?v=dm2"></script>
 <% } %>
 <script>
     document.addEventListener('click', function (event) {

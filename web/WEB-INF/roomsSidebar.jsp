@@ -17,13 +17,30 @@
     List<Room> myRooms = (List<Room>) request.getAttribute("myRooms");
     if (myRooms == null) myRooms = Collections.emptyList();
     @SuppressWarnings("unchecked")
+    Map<String, Integer> roomUnreadCounts = (Map<String, Integer>) request.getAttribute("roomUnreadCounts");
+    if (roomUnreadCounts == null) roomUnreadCounts = Collections.emptyMap();
+    @SuppressWarnings("unchecked")
     Map<String, Integer> pendingCounts = (Map<String, Integer>) request.getAttribute("pendingCounts");
     if (pendingCounts == null) pendingCounts = Collections.emptyMap();
     @SuppressWarnings("unchecked")
     List<RoomRequest> myApplications = (List<RoomRequest>) request.getAttribute("myApplications");
     if (myApplications == null) myApplications = Collections.emptyList();
+
+    Integer rawPublicUnread = roomUnreadCounts.get(Room.PUBLIC_NO);
+    int publicUnread = Room.PUBLIC_NO.equals(currentRoom) || rawPublicUnread == null ? 0 : rawPublicUnread;
+    int totalUnread = publicUnread;
+    for (DmConversation dm : myDms) {
+        if (!dm.dmNo.equals(currentRoom) && dm.unreadCount > 0) totalUnread += dm.unreadCount;
+    }
+    for (Room item : myRooms) {
+        if (!item.roomNo.equals(currentRoom)) {
+            Integer c = roomUnreadCounts.get(item.roomNo);
+            if (c != null && c > 0) totalUnread += c;
+        }
+    }
     String ctx = request.getContextPath();
 %>
+<div class="sidebar-summary" hidden data-total-unread="<%= totalUnread %>"></div>
 <% if (currentRoomObj != null && currentRoomObj.isCustomRoom()) { %>
 <div class="rooms-meta" hidden
      data-room-no="<%= escape(currentRoomObj.roomNo) %>"
@@ -46,6 +63,7 @@
             <strong>公共聊天室</strong>
             <small>全体注册成员</small>
         </span>
+        <% if (publicUnread > 0) { %><span class="unread-badge" title="<%= publicUnread %> 条未读消息"><%= publicUnread > 99 ? "99+" : publicUnread %></span><% } %>
     </a>
 </section>
 <section class="rooms-group" aria-label="私聊">
@@ -68,7 +86,7 @@
             <strong><%= escape(dm.peerName) %></strong>
             <small><%= escape(subText) %></small>
         </span>
-        <% if (!isActive && dm.unreadCount > 0) { %><span class="pending-badge" title="<%= dm.unreadCount %> 条未读私聊"><%= badgeText %></span><% } %>
+        <% if (!isActive && dm.unreadCount > 0) { %><span class="unread-badge" title="<%= dm.unreadCount %> 条未读私聊"><%= badgeText %></span><% } %>
     </a>
     <% } } %>
 </section>
@@ -82,6 +100,8 @@
             boolean isOwner = viewer != null && item.isOwner(viewer.getAccount());
             Integer count = pendingCounts.get(item.roomNo);
             int pending = count == null ? 0 : count;
+            Integer rawUnread = roomUnreadCounts.get(item.roomNo);
+            int unread = isActive || rawUnread == null ? 0 : rawUnread;
             String href = ctx + "/chatForm.jsp?room=" + URLEncoder.encode(item.roomNo, "UTF-8");
     %>
     <a class="room-item<%= isActive ? " active" : "" %>" href="<%= href %>"
@@ -96,7 +116,12 @@
             <strong><%= escape(item.name) %></strong>
             <small>#<%= escape(item.roomNo) %><% if (isOwner) { %><em class="tag-owner">房主</em><% } %></small>
         </span>
-        <% if (isOwner && pending > 0) { %><span class="pending-badge" title="有 <%= pending %> 条待审批申请"><%= pending %></span><% } %>
+        <% if (unread > 0 || (isOwner && pending > 0)) { %>
+        <span class="room-badges">
+            <% if (isOwner && pending > 0) { %><span class="pending-badge" title="有 <%= pending %> 条待审批申请">审 <%= pending %></span><% } %>
+            <% if (unread > 0) { %><span class="unread-badge" title="<%= unread %> 条未读消息"><%= unread > 99 ? "99+" : unread %></span><% } %>
+        </span>
+        <% } %>
     </a>
     <% } } %>
 </section>

@@ -16,6 +16,7 @@ import javax.servlet.http.HttpSession;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.sql.SQLException;
+import java.util.List;
 
 @WebServlet(urlPatterns = {"/roomAction", "/roomsSidebar"})
 public class RoomServlet extends HttpServlet {
@@ -45,7 +46,9 @@ public class RoomServlet extends HttpServlet {
             request.setAttribute("currentRoom", currentRoom);
             request.setAttribute("myDms", chatRoom.listUserDms(viewer.getAccount(), currentRoom));
             request.setAttribute("onlineAccounts", chatRoom.getOnlineAccounts());
-            request.setAttribute("myRooms", chatRoom.listUserRooms(viewer.getAccount()));
+            List<Room> myRooms = chatRoom.listUserRooms(viewer.getAccount());
+            request.setAttribute("myRooms", myRooms);
+            request.setAttribute("roomUnreadCounts", chatRoom.unreadCountsForRooms(viewer.getAccount(), myRooms, currentRoom));
             request.setAttribute("pendingCounts", chatRoom.pendingRequestCountsForOwner(viewer.getAccount()));
             request.setAttribute("myApplications", chatRoom.listUserApplications(viewer.getAccount()));
             request.getRequestDispatcher("/WEB-INF/roomsSidebar.jsp").forward(request, response);

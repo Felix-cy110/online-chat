@@ -32,11 +32,13 @@ public class ChatRoom {
 
     private static final class RoomState {
         int lastId;
+        int lastMessageId;
         long likeVersion;
         final List<ChatMessage> notices = new ArrayList<>();
 
         RoomState(int lastId) {
             this.lastId = lastId;
+            this.lastMessageId = lastId;
         }
     }
 
@@ -160,9 +162,26 @@ public class ChatRoom {
             if (existing.getAccount().equals(customer.getAccount())) return false;
         }
         online.put(sessionId, customer);
+        initMissingReadCursors(customer.getAccount());
         addSystemSafe(Room.PUBLIC_NO, customer.getName() + " 上线了");
         emitPresenceToUserRooms(customer.getAccount(), customer.getName() + " 上线了");
         return true;
+    }
+
+    private void initMissingReadCursors(String account) {
+        try {
+            Map<String, Integer> readIds = roomDao.listReadIds(account);
+            if (!readIds.containsKey(Room.PUBLIC_NO)) {
+                roomDao.initReadIfAbsent(Room.PUBLIC_NO, account, state(Room.PUBLIC_NO).lastMessageId);
+            }
+            for (String roomNo : roomDao.listUserRoomNos(account)) {
+                if (!readIds.containsKey(roomNo)) {
+                    roomDao.initReadIfAbsent(roomNo, account, state(roomNo).lastMessageId);
+                }
+            }
+        } catch (SQLException ignored) {
+            // 初始化已读游标失败不阻断登录。
+        }
     }
 
     public synchronized void leave(String sessionId) {
@@ -193,9 +212,13 @@ public class ChatRoom {
         Instant now = Instant.now();
         messageDao.insert(roomNo, new ChatMessage(nextId, sender, text, now, quote, attachment));
         globalLastId = nextId;
-        state(roomNo).lastId = nextId;
+        RoomState s = state(roomNo);
+        s.lastId = nextId;
+        s.lastMessageId = nextId;
         if (Room.isDmNo(roomNo)) {
             dmDao.recordMessage(roomNo, sender.getAccount(), nextId, now);
+        } else {
+            roomDao.markRead(roomNo, sender.getAccount(), nextId);
         }
     }
 
@@ -248,11 +271,15 @@ public class ChatRoom {
         RoomState s = state(roomNo);
         expireNotices(s);
         MessagePager.Page page = pager.read(roomNo, before, after, s.lastId, s.notices);
-        if (Room.isDmNo(roomNo) && before == null && s.lastId > 0) {
+        if (before == null) {
             int readUpTo = page.hasNewer && !page.messages.isEmpty()
                     ? page.messages.get(page.messages.size() - 1).getId()
-                    : s.lastId;
-            dmDao.markRead(roomNo, account, readUpTo);
+                    : s.lastMessageId;
+            if (Room.isDmNo(roomNo)) {
+                if (readUpTo > 0) dmDao.markRead(roomNo, account, readUpTo);
+            } else {
+                roomDao.markRead(roomNo, account, Math.max(0, readUpTo));
+            }
         }
         return page;
     }
@@ -283,6 +310,37 @@ public class ChatRoom {
 
     public List<DmConversation> listUserDms(String account, String activeRoomNo) throws SQLException {
         return dmDao.listUserDms(account, normalizeRoomNo(activeRoomNo));
+    }
+
+    public synchronized Map<String, Integer> unreadCountsForRooms(String account, List<Room> userRooms,
+                                                                  String rawActiveRoomNo) throws SQLException {
+        String activeRoom = normalizeRoomNo(rawActiveRoomNo);
+        Map<String, Integer> readIds = roomDao.listReadIds(account);
+        Map<String, Integer> result = new HashMap<>();
+        checkRoomUnread(Room.PUBLIC_NO, account, activeRoom, readIds, result);
+        if (userRooms != null) {
+            for (Room room : userRooms) {
+                if (room.isCustomRoom()) {
+                    checkRoomUnread(room.roomNo, account, activeRoom, readIds, result);
+                }
+            }
+        }
+        return result;
+    }
+
+    private void checkRoomUnread(String roomNo, String account, String activeRoom,
+                                 Map<String, Integer> readIds, Map<String, Integer> result) throws SQLException {
+        if (roomNo.equals(activeRoom)) return;
+        int latestReal = state(roomNo).lastMessageId;
+        Integer readId = readIds.get(roomNo);
+        if (readId == null) {
+            roomDao.initReadIfAbsent(roomNo, account, latestReal);
+            return;
+        }
+        if (latestReal > readId) {
+            int count = roomDao.countUnread(roomNo, readId, account);
+            if (count > 0) result.put(roomNo, count);
+        }
     }
 
     public synchronized List<Customer> getRoomMembers(String rawRoomNo) throws SQLException {

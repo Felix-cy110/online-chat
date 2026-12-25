@@ -173,6 +173,12 @@ public final class RoomDao {
                     insertMember.setTimestamp(3, ts);
                     if (insertMember.executeUpdate() != 1) throw new SQLException("房主成员未写入 Access");
                 }
+                try (PreparedStatement insertRead = connection.prepareStatement(
+                        "INSERT INTO T_ROOM_READ (ROOM_NO, ACCOUNT, LAST_READ_ID) VALUES (?, ?, 0)")) {
+                    insertRead.setString(1, roomNo);
+                    insertRead.setString(2, owner.getAccount());
+                    insertRead.executeUpdate();
+                }
                 connection.commit();
                 return new Room(roomNo, roomName, owner.getAccount(), owner.getName(), now, Room.STATUS_ACTIVE, desc, "");
             } catch (SQLException | RuntimeException failure) {
@@ -354,6 +360,27 @@ public final class RoomDao {
                         insert.executeUpdate();
                     }
                 }
+                int maxMsgId = 0;
+                try (PreparedStatement maxQuery = connection.prepareStatement(
+                        "SELECT MAX(MSG_ID) FROM T_ROOM_MESSAGE WHERE ROOM_NO = ?")) {
+                    maxQuery.setString(1, roomNo);
+                    try (ResultSet rows = maxQuery.executeQuery()) {
+                        if (rows.next()) maxMsgId = rows.getInt(1);
+                    }
+                }
+                try (PreparedStatement deleteRead = connection.prepareStatement(
+                        "DELETE FROM T_ROOM_READ WHERE ROOM_NO = ? AND ACCOUNT = ?")) {
+                    deleteRead.setString(1, roomNo);
+                    deleteRead.setString(2, targetAccount);
+                    deleteRead.executeUpdate();
+                }
+                try (PreparedStatement insertRead = connection.prepareStatement(
+                        "INSERT INTO T_ROOM_READ (ROOM_NO, ACCOUNT, LAST_READ_ID) VALUES (?, ?, ?)")) {
+                    insertRead.setString(1, roomNo);
+                    insertRead.setString(2, targetAccount);
+                    insertRead.setInt(3, maxMsgId);
+                    insertRead.executeUpdate();
+                }
                 connection.commit();
                 return new Customer(targetAccount, cname);
             } catch (SQLException | RuntimeException failure) {
@@ -430,6 +457,12 @@ public final class RoomDao {
                         insert.executeUpdate();
                     }
                 }
+                try (PreparedStatement deleteRead = connection.prepareStatement(
+                        "DELETE FROM T_ROOM_READ WHERE ROOM_NO = ? AND ACCOUNT = ?")) {
+                    deleteRead.setString(1, roomNo);
+                    deleteRead.setString(2, targetAccount);
+                    deleteRead.executeUpdate();
+                }
                 connection.commit();
                 return new Customer(targetAccount, cname);
             } catch (SQLException | RuntimeException failure) {
@@ -464,6 +497,12 @@ public final class RoomDao {
                     deleteReq.setString(1, roomNo);
                     deleteReq.setString(2, account);
                     deleteReq.executeUpdate();
+                }
+                try (PreparedStatement deleteRead = connection.prepareStatement(
+                        "DELETE FROM T_ROOM_READ WHERE ROOM_NO = ? AND ACCOUNT = ?")) {
+                    deleteRead.setString(1, roomNo);
+                    deleteRead.setString(2, account);
+                    deleteRead.executeUpdate();
                 }
                 connection.commit();
                 return removed == 1;
@@ -522,6 +561,11 @@ public final class RoomDao {
                         "DELETE FROM T_ROOM_INFO WHERE ROOM_NO = ?")) {
                     deleteInfo.setString(1, roomNo);
                     deleteInfo.executeUpdate();
+                }
+                try (PreparedStatement deleteReads = connection.prepareStatement(
+                        "DELETE FROM T_ROOM_READ WHERE ROOM_NO = ?")) {
+                    deleteReads.setString(1, roomNo);
+                    deleteReads.executeUpdate();
                 }
                 try (PreparedStatement closeRoom = connection.prepareStatement(
                         "UPDATE T_ROOM SET ROOM_STATUS = ? WHERE ROOM_NO = ?")) {
@@ -672,6 +716,95 @@ public final class RoomDao {
             }
         }
         return counts;
+    }
+
+    public synchronized void markRead(String roomNo, String account, int msgId) throws SQLException {
+        if (msgId < 0 || roomNo == null || account == null || Room.isDmNo(roomNo)) return;
+        try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
+            try (PreparedStatement update = connection.prepareStatement(
+                    "UPDATE T_ROOM_READ SET LAST_READ_ID = ? WHERE ROOM_NO = ? AND ACCOUNT = ? AND LAST_READ_ID < ?")) {
+                update.setInt(1, msgId);
+                update.setString(2, roomNo);
+                update.setString(3, account);
+                update.setInt(4, msgId);
+                if (update.executeUpdate() > 0) return;
+            }
+            boolean exists;
+            try (PreparedStatement query = connection.prepareStatement(
+                    "SELECT LAST_READ_ID FROM T_ROOM_READ WHERE ROOM_NO = ? AND ACCOUNT = ?")) {
+                query.setString(1, roomNo);
+                query.setString(2, account);
+                try (ResultSet rows = query.executeQuery()) {
+                    exists = rows.next();
+                }
+            }
+            if (!exists) {
+                try (PreparedStatement insert = connection.prepareStatement(
+                        "INSERT INTO T_ROOM_READ (ROOM_NO, ACCOUNT, LAST_READ_ID) VALUES (?, ?, ?)")) {
+                    insert.setString(1, roomNo);
+                    insert.setString(2, account);
+                    insert.setInt(3, msgId);
+                    insert.executeUpdate();
+                }
+            }
+        }
+    }
+
+    public synchronized void initReadIfAbsent(String roomNo, String account, int msgId) throws SQLException {
+        if (msgId < 0 || roomNo == null || account == null || Room.isDmNo(roomNo)) return;
+        try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
+            try (PreparedStatement query = connection.prepareStatement(
+                    "SELECT LAST_READ_ID FROM T_ROOM_READ WHERE ROOM_NO = ? AND ACCOUNT = ?")) {
+                query.setString(1, roomNo);
+                query.setString(2, account);
+                try (ResultSet rows = query.executeQuery()) {
+                    if (rows.next()) return;
+                }
+            }
+            try (PreparedStatement insert = connection.prepareStatement(
+                    "INSERT INTO T_ROOM_READ (ROOM_NO, ACCOUNT, LAST_READ_ID) VALUES (?, ?, ?)")) {
+                insert.setString(1, roomNo);
+                insert.setString(2, account);
+                insert.setInt(3, msgId);
+                insert.executeUpdate();
+            }
+        }
+    }
+
+    public Map<String, Integer> listReadIds(String account) throws SQLException {
+        Map<String, Integer> readIds = new HashMap<>();
+        try (Connection connection = DriverManager.getConnection(jdbcUrl);
+             PreparedStatement query = connection.prepareStatement(
+                     "SELECT ROOM_NO, LAST_READ_ID FROM T_ROOM_READ WHERE ACCOUNT = ?")) {
+            query.setString(1, account);
+            try (ResultSet rows = query.executeQuery()) {
+                while (rows.next()) {
+                    readIds.put(rows.getString("ROOM_NO"), rows.getInt("LAST_READ_ID"));
+                }
+            }
+        }
+        return readIds;
+    }
+
+    public int countUnread(String roomNo, int lastReadId, String viewerAccount) throws SQLException {
+        boolean isPublic = Room.PUBLIC_NO.equals(roomNo);
+        String sql = isPublic
+                ? "SELECT COUNT(*) FROM T_MESSAGE m "
+                        + "LEFT JOIN T_ROOM_MESSAGE rm ON m.MSG_ID = rm.MSG_ID "
+                        + "WHERE rm.ROOM_NO IS NULL AND m.MSG_ID > ? AND m.SENDER_ACCOUNT <> ?"
+                : "SELECT COUNT(*) FROM T_ROOM_MESSAGE rm "
+                        + "INNER JOIN T_MESSAGE m ON rm.MSG_ID = m.MSG_ID "
+                        + "WHERE rm.ROOM_NO = ? AND rm.MSG_ID > ? AND m.SENDER_ACCOUNT <> ?";
+        try (Connection connection = DriverManager.getConnection(jdbcUrl);
+             PreparedStatement query = connection.prepareStatement(sql)) {
+            int idx = 1;
+            if (!isPublic) query.setString(idx++, roomNo);
+            query.setInt(idx++, lastReadId);
+            query.setString(idx, viewerAccount);
+            try (ResultSet rows = query.executeQuery()) {
+                return rows.next() ? rows.getInt(1) : 0;
+            }
+        }
     }
 
     public List<RoomRequest> listUserApplications(String account) throws SQLException {
