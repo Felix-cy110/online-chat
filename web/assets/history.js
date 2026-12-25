@@ -1,6 +1,7 @@
 (function () {
     const list = document.getElementById('messages');
     const older = document.getElementById('older');
+    const newer = document.getElementById('newer');
     const latest = document.getElementById('latest');
     const root = document.scrollingElement;
     const roomNo = list.dataset.room || 'public';
@@ -9,6 +10,8 @@
     let refreshPending = false;
     let unread = 0;
     let failed = false;
+    let jumpMode = list.dataset.newer === 'true';
+    const jumpTargetId = list.dataset.jump || '';
     // 提示消失后仍要从上次收到的游标继续，不能退回上一条发言。
     let cursor = (list.lastElementChild && list.lastElementChild.dataset.id) || list.dataset.latest || '0';
     let oldestId = list.firstElementChild ? list.firstElementChild.dataset.id : null;
@@ -294,9 +297,64 @@
     }
 
     function updateNotice() {
+        if (jumpMode) {
+            latest.hidden = false;
+            latest.textContent = failed ? '更新失败，点击重试' : '回到最新消息 ↓';
+            return;
+        }
         if (atBottom()) unread = 0;
         latest.hidden = !failed && !unread;
         latest.textContent = failed ? '更新失败，点击重试' : unread + ' 条新消息 ↓';
+    }
+
+    function returnToLatest() {
+        const cleanUrl = 'msgs.jsp?view=messages' + roomParam;
+        if (window.parent && window.parent.history && window.parent.location) {
+            const parentUrl = new URL(window.parent.location.href);
+            if (parentUrl.searchParams.has('jump')) {
+                parentUrl.searchParams.delete('jump');
+                window.parent.history.replaceState(null, '', parentUrl.toString());
+            }
+        }
+        window.location.replace(cleanUrl);
+    }
+
+    async function loadNewer() {
+        if (!newer || newer.hidden || newer.disabled) return;
+        const last = list.lastElementChild;
+        if (!last || !last.dataset.id) return;
+        newer.disabled = true;
+        newer.textContent = '正在加载…';
+        try {
+            const page = await fetchPage('after', last.dataset.id);
+            if (page.childElementCount) {
+                cursor = page.lastElementChild.dataset.id;
+                list.append(...page.children);
+                groupMessages();
+            }
+            jumpMode = page.dataset.newer === 'true';
+            newer.hidden = !jumpMode;
+            newer.textContent = '点击加载更晚消息';
+            if (!jumpMode) {
+                if (page.dataset.latest && Number(page.dataset.latest) > Number(cursor)) {
+                    cursor = page.dataset.latest;
+                }
+                if (window.parent && window.parent.history && window.parent.location) {
+                    const parentUrl = new URL(window.parent.location.href);
+                    if (parentUrl.searchParams.has('jump')) {
+                        parentUrl.searchParams.delete('jump');
+                        window.parent.history.replaceState(null, '', parentUrl.toString());
+                    }
+                }
+                if (window.parent.refreshRooms) window.parent.refreshRooms();
+            }
+            syncLikes().catch(showRefreshError);
+            updateNotice();
+        } catch (error) {
+            newer.textContent = '加载失败，点击重试';
+        } finally {
+            newer.disabled = false;
+        }
     }
 
     function showRefreshError() {
@@ -305,7 +363,7 @@
     }
 
     async function poll() {
-        if (polling) return;
+        if (polling || jumpMode) return;
         polling = true;
         try {
             let more;
@@ -346,23 +404,37 @@
 
     scheduleNotices(list);
     groupMessages();
-    root.scrollTop = root.scrollHeight;
+    const jumpTarget = jumpTargetId && list.querySelector('[data-id="' + jumpTargetId + '"]');
+    if (jumpTarget) {
+        jumpTarget.scrollIntoView({block: 'center'});
+        jumpTarget.classList.add('jump-highlight');
+        window.setTimeout(() => jumpTarget.classList.remove('jump-highlight'), 2600);
+    } else {
+        root.scrollTop = root.scrollHeight;
+    }
+    updateNotice();
     syncLikes().catch(showRefreshError);
     window.addEventListener('wheel', function (event) {
         if (event.deltaY < 0 && root.scrollTop === 0) loadOlder();
     }, {passive: true});
     older.addEventListener('click', loadOlder);
+    if (newer) newer.addEventListener('click', loadNewer);
     latest.addEventListener('click', function () {
-        if (failed) poll();
+        if (jumpMode) returnToLatest();
+        else if (failed) poll();
         else root.scrollTop = root.scrollHeight;
     });
     window.addEventListener('scroll', function () {
         if (root.scrollTop <= 24) loadOlder();
-        if (!atBottom()) return;
+        if (jumpMode || !atBottom()) return;
         if (unread) updateNotice();
     });
     window.setInterval(poll, 10000);
     window.refreshMessages = function () {
+        if (jumpMode) {
+            returnToLatest();
+            return;
+        }
         if (polling) refreshPending = true;
         else poll();
     };

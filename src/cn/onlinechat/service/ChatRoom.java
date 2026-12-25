@@ -9,6 +9,7 @@ import cn.onlinechat.model.Customer;
 import cn.onlinechat.model.DmConversation;
 import cn.onlinechat.model.Room;
 import cn.onlinechat.model.RoomRequest;
+import cn.onlinechat.model.SearchHit;
 
 import java.sql.SQLException;
 import java.time.Instant;
@@ -350,6 +351,48 @@ public class ChatRoom {
             }
         }
         return page;
+    }
+
+    public synchronized MessagePager.Page readAround(String rawRoomNo, String account, int targetId) throws SQLException {
+        String roomNo = normalizeRoomNo(rawRoomNo);
+        requireAccess(roomNo, account);
+        RoomState s = state(roomNo);
+        MessagePager.Page page = pager.readAround(roomNo, account, targetId, s.lastId);
+        if (!page.hasNewer && s.lastMessageId > 0) {
+            if (Room.isDmNo(roomNo)) {
+                dmDao.markRead(roomNo, account, s.lastMessageId);
+            } else {
+                roomDao.markRead(roomNo, account, s.lastMessageId);
+            }
+        }
+        return page;
+    }
+
+    public SearchHit.SearchPage searchMessages(String viewerAccount, String rawQuery, String rawScope, Integer beforeId) throws SQLException {
+        String query = rawQuery == null ? "" : rawQuery.trim();
+        if (query.isEmpty()) {
+            return new SearchHit.SearchPage(Collections.emptyList(), false);
+        }
+        if (query.length() > 100) query = query.substring(0, 100);
+        String scope = rawScope == null ? "all" : rawScope.trim();
+        if (!"public".equals(scope) && !"room".equals(scope) && !"dm".equals(scope)) {
+            scope = "all";
+        }
+        boolean includePublic = "all".equals(scope) || "public".equals(scope);
+        Map<String, SearchHit.Channel> allowed = new LinkedHashMap<>();
+        if ("all".equals(scope) || "room".equals(scope)) {
+            for (Room room : roomDao.listUserRooms(viewerAccount)) {
+                if (room.isCustomRoom()) {
+                    allowed.put(room.roomNo, new SearchHit.Channel(room.roomNo, "room", room.name));
+                }
+            }
+        }
+        if ("all".equals(scope) || "dm".equals(scope)) {
+            for (DmConversation dm : dmDao.listAllUserDms(viewerAccount)) {
+                allowed.put(dm.dmNo, new SearchHit.Channel(dm.dmNo, "dm", dm.peerName));
+            }
+        }
+        return messageDao.search(viewerAccount, query, includePublic, allowed, beforeId, 30);
     }
 
     public synchronized List<Customer> getOnlineUsers() {

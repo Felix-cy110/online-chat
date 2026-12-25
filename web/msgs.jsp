@@ -122,7 +122,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=msg1">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=search1">
     <title>聊天信息</title>
 </head>
 <body class="frame-page <%= usersView ? "members-view" : "messages-view" %>">
@@ -234,8 +234,18 @@
 <% } } else { %>
 <%
     MessagePager.Page batch;
+    Integer jumpId = null;
+    String jumpParam = request.getParameter("jump");
+    if (!fragment && jumpParam != null && !jumpParam.trim().isEmpty()) {
+        try {
+            int parsed = Integer.parseInt(jumpParam.trim());
+            if (parsed > 0) jumpId = parsed;
+        } catch (NumberFormatException ignored) { }
+    }
     try {
-        batch = room.read(roomNo, viewer.getAccount(), before, after);
+        batch = jumpId != null
+                ? room.readAround(roomNo, viewer.getAccount(), jumpId)
+                : room.read(roomNo, viewer.getAccount(), before, after);
     } catch (IllegalArgumentException invalidCursor) {
         response.sendError(400, "无效的消息游标");
         return;
@@ -250,7 +260,7 @@
 <button type="button" id="older" class="history-control" <%= batch.hasOlder ? "" : "hidden" %>>向上滚动或点击加载更早消息</button>
 <% } %>
 <section id="messages" aria-label="聊天消息" data-room="<%= escape(roomNo) %>" data-older="<%= batch.hasOlder %>"
-         data-newer="<%= batch.hasNewer %>" data-latest="<%= batch.latestId %>" data-version="<%= room.getLikeVersion(roomNo) %>">
+         data-newer="<%= batch.hasNewer %>" data-latest="<%= batch.latestId %>" data-version="<%= room.getLikeVersion(roomNo) %>"<%= jumpId != null ? " data-jump=\"" + jumpId + "\"" : "" %>>
     <% if (!fragment && batch.messages.isEmpty()) { %><p class="empty-state">暂无聊天消息</p><% } %>
     <% for (ChatMessage message : batch.messages) {
         String time = timeFormat.format(message.getSentAt());
@@ -336,10 +346,17 @@
     <% } } %>
 </section>
 <% if (fragment) return; %>
-<button type="button" id="latest" class="history-control" hidden></button>
-<script src="${pageContext.request.contextPath}/assets/history.js?v=msg1"></script>
+<button type="button" id="newer" class="history-control" <%= batch.hasNewer ? "" : "hidden" %>>点击加载更晚消息</button>
+<button type="button" id="latest" class="history-control" <%= batch.hasNewer ? "" : "hidden" %>><%= batch.hasNewer ? "回到最新消息 ↓" : "" %></button>
+<script src="${pageContext.request.contextPath}/assets/history.js?v=search1"></script>
 <% } %>
 <script>
+    document.addEventListener('keydown', function (event) {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+            event.preventDefault();
+            if (window.parent.openGlobalSearch) window.parent.openGlobalSearch();
+        }
+    });
     document.addEventListener('click', function (event) {
         const dmBtn = event.target.closest('[data-dm-account]');
         if (dmBtn && window.parent.startDirectChat) {

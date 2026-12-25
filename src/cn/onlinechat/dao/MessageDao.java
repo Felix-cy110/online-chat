@@ -4,6 +4,7 @@ import cn.onlinechat.model.Attachment;
 import cn.onlinechat.model.ChatMessage;
 import cn.onlinechat.model.Customer;
 import cn.onlinechat.model.Room;
+import cn.onlinechat.model.SearchHit;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -14,8 +15,10 @@ import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public final class MessageDao {
@@ -42,6 +45,18 @@ public final class MessageDao {
         public RecallResult(boolean changed, Attachment removedAttachment) {
             this.changed = changed;
             this.removedAttachment = removedAttachment;
+        }
+    }
+
+    public static final class AroundResult {
+        public final List<ChatMessage> messages;
+        public final boolean hasOlder;
+        public final boolean hasNewer;
+
+        public AroundResult(List<ChatMessage> messages, boolean hasOlder, boolean hasNewer) {
+            this.messages = messages;
+            this.hasOlder = hasOlder;
+            this.hasNewer = hasNewer;
         }
     }
 
@@ -384,5 +399,155 @@ public final class MessageDao {
             }
         }
         return messages;
+    }
+
+    public AroundResult readAround(String roomNo, String viewerAccount, int targetId, int halfSize) throws SQLException {
+        List<ChatMessage> beforeAndTarget = readSlice(roomNo, viewerAccount, targetId, "<=", false, halfSize + 1);
+        boolean hasOlder = beforeAndTarget.size() > halfSize;
+        if (hasOlder) beforeAndTarget.remove(halfSize);
+        Collections.reverse(beforeAndTarget);
+
+        List<ChatMessage> afterTarget = readSlice(roomNo, viewerAccount, targetId, ">", true, halfSize + 1);
+        boolean hasNewer = afterTarget.size() > halfSize;
+        if (hasNewer) afterTarget.remove(halfSize);
+
+        beforeAndTarget.addAll(afterTarget);
+        return new AroundResult(beforeAndTarget, hasOlder, hasNewer);
+    }
+
+    private List<ChatMessage> readSlice(String roomNo, String viewerAccount, int boundaryId,
+                                        String op, boolean ascending, int limit) throws SQLException {
+        boolean isPublic = Room.PUBLIC_NO.equals(roomNo);
+        String sql = "SELECT TOP " + limit + " m.MSG_ID, m.SENDER_ACCOUNT, m.SENDER_NAME, c.CNAME, m.MSG_BODY, m.SENT_AT,"
+                + " r.ORIGINAL_ID, o.SENDER_NAME AS QUOTED_NAME, o.MSG_BODY AS QUOTED_BODY,"
+                + " rec.MSG_ID AS RECALLED_ID, orec.MSG_ID AS QUOTED_RECALLED_ID,"
+                + " a.STORAGE_KEY, a.FILE_NAME, a.FILE_BYTES, a.MEDIA_TYPE"
+                + " FROM (((((((T_MESSAGE m LEFT JOIN T_MESSAGE_REPLY r ON m.MSG_ID = r.MSG_ID)"
+                + " LEFT JOIN T_MESSAGE o ON r.ORIGINAL_ID = o.MSG_ID)"
+                + " LEFT JOIN T_MESSAGE_RECALL orec ON r.ORIGINAL_ID = orec.MSG_ID)"
+                + " LEFT JOIN T_MESSAGE_RECALL rec ON m.MSG_ID = rec.MSG_ID)"
+                + " LEFT JOIN T_ATTACHMENT a ON m.MSG_ID = a.MSG_ID)"
+                + " LEFT JOIN T_CUSTOMER c ON m.SENDER_ACCOUNT = c.ACCOUNT)"
+                + " LEFT JOIN T_ROOM_MESSAGE rm ON m.MSG_ID = rm.MSG_ID)"
+                + " LEFT JOIN T_MESSAGE_DELETE del ON m.MSG_ID = del.MSG_ID AND del.ACCOUNT = ?"
+                + " WHERE del.MSG_ID IS NULL AND " + (isPublic ? "rm.ROOM_NO IS NULL" : "rm.ROOM_NO = ?")
+                + " AND m.MSG_ID " + op + " ?"
+                + (ascending ? " ORDER BY m.MSG_ID ASC" : " ORDER BY m.MSG_ID DESC");
+        List<ChatMessage> messages = new ArrayList<>();
+        try (Connection connection = DriverManager.getConnection(jdbcUrl);
+             PreparedStatement query = connection.prepareStatement(sql)) {
+            int idx = 1;
+            query.setString(idx++, viewerAccount);
+            if (!isPublic) query.setString(idx++, roomNo);
+            query.setInt(idx, boundaryId);
+            try (ResultSet rows = query.executeQuery()) {
+                while (rows.next()) {
+                    String currentName = rows.getString("CNAME");
+                    Customer sender = new Customer(rows.getString("SENDER_ACCOUNT"),
+                            currentName == null ? rows.getString("SENDER_NAME") : currentName);
+                    int original = rows.getInt("ORIGINAL_ID");
+                    boolean recalled = rows.getInt("RECALLED_ID") != 0;
+                    boolean quotedRecalled = rows.getInt("QUOTED_RECALLED_ID") != 0;
+                    ChatMessage.Quote quote = original == 0 ? null : new ChatMessage.Quote(
+                            original, rows.getString("QUOTED_NAME"), rows.getString("QUOTED_BODY"), quotedRecalled);
+                    messages.add(new ChatMessage(rows.getInt("MSG_ID"), sender, rows.getString("MSG_BODY"),
+                            rows.getTimestamp("SENT_AT").toInstant(), quote, readAttachment(rows), recalled));
+                }
+            }
+        }
+        return messages;
+    }
+
+    public SearchHit.SearchPage search(String viewerAccount, String keyword, boolean includePublic,
+                                       Map<String, SearchHit.Channel> allowedChannels,
+                                       Integer beforeId, int pageSize) throws SQLException {
+        if (!includePublic && (allowedChannels == null || allowedChannels.isEmpty())) {
+            return new SearchHit.SearchPage(Collections.emptyList(), false);
+        }
+        String escaped = keyword.toLowerCase(Locale.ROOT)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        String pattern = "%" + escaped + "%";
+
+        StringBuilder scopeClause = new StringBuilder();
+        boolean hasChannels = allowedChannels != null && !allowedChannels.isEmpty();
+        if (includePublic && hasChannels) {
+            scopeClause.append("(rm.ROOM_NO IS NULL OR rm.ROOM_NO IN (");
+            appendPlaceholders(scopeClause, allowedChannels.size());
+            scopeClause.append("))");
+        } else if (includePublic) {
+            scopeClause.append("rm.ROOM_NO IS NULL");
+        } else {
+            scopeClause.append("rm.ROOM_NO IN (");
+            appendPlaceholders(scopeClause, allowedChannels.size());
+            scopeClause.append(")");
+        }
+
+        String sql = "SELECT TOP " + (pageSize + 1)
+                + " m.MSG_ID, m.SENDER_ACCOUNT, m.SENDER_NAME, c.CNAME, m.MSG_BODY, m.SENT_AT, rm.ROOM_NO, a.FILE_NAME"
+                + " FROM ((((T_MESSAGE m LEFT JOIN T_ROOM_MESSAGE rm ON m.MSG_ID = rm.MSG_ID)"
+                + " LEFT JOIN T_CUSTOMER c ON m.SENDER_ACCOUNT = c.ACCOUNT)"
+                + " LEFT JOIN T_ATTACHMENT a ON m.MSG_ID = a.MSG_ID)"
+                + " LEFT JOIN T_MESSAGE_RECALL rec ON m.MSG_ID = rec.MSG_ID)"
+                + " LEFT JOIN T_MESSAGE_DELETE del ON m.MSG_ID = del.MSG_ID AND del.ACCOUNT = ?"
+                + " WHERE rec.MSG_ID IS NULL AND del.MSG_ID IS NULL"
+                + " AND (LOWER(m.MSG_BODY) LIKE ? ESCAPE '\\'"
+                + " OR (a.FILE_NAME IS NOT NULL AND LOWER(a.FILE_NAME) LIKE ? ESCAPE '\\'))"
+                + " AND " + scopeClause
+                + (beforeId == null ? "" : " AND m.MSG_ID < ?")
+                + " ORDER BY m.MSG_ID DESC";
+
+        List<SearchHit> hits = new ArrayList<>();
+        try (Connection connection = DriverManager.getConnection(jdbcUrl);
+             PreparedStatement query = connection.prepareStatement(sql)) {
+            int idx = 1;
+            query.setString(idx++, viewerAccount);
+            query.setString(idx++, pattern);
+            query.setString(idx++, pattern);
+            if (hasChannels) {
+                for (String roomNo : allowedChannels.keySet()) {
+                    query.setString(idx++, roomNo);
+                }
+            }
+            if (beforeId != null) {
+                query.setInt(idx, beforeId);
+            }
+            try (ResultSet rows = query.executeQuery()) {
+                while (rows.next()) {
+                    String roomNo = rows.getString("ROOM_NO");
+                    SearchHit.Channel channel;
+                    if (roomNo == null) {
+                        channel = new SearchHit.Channel(Room.PUBLIC_NO, "public", "公共聊天室");
+                    } else {
+                        channel = allowedChannels.get(roomNo);
+                        if (channel == null) continue;
+                    }
+                    String currentName = rows.getString("CNAME");
+                    Customer sender = new Customer(rows.getString("SENDER_ACCOUNT"),
+                            currentName == null ? rows.getString("SENDER_NAME") : currentName);
+                    hits.add(new SearchHit(
+                            rows.getInt("MSG_ID"),
+                            channel.roomNo,
+                            channel.type,
+                            channel.name,
+                            sender,
+                            rows.getString("MSG_BODY"),
+                            rows.getString("FILE_NAME"),
+                            rows.getTimestamp("SENT_AT").toInstant()
+                    ));
+                }
+            }
+        }
+        boolean hasMore = hits.size() > pageSize;
+        if (hasMore) hits.remove(pageSize);
+        return new SearchHit.SearchPage(hits, hasMore);
+    }
+
+    private void appendPlaceholders(StringBuilder sql, int count) {
+        for (int i = 0; i < count; i++) {
+            if (i > 0) sql.append(", ");
+            sql.append('?');
+        }
     }
 }

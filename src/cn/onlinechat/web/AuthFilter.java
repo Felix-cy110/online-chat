@@ -20,7 +20,7 @@ import java.sql.SQLException;
 
 @WebFilter(urlPatterns = {"/loginForm.jsp", "/loginAction", "/registerForm.jsp", "/registerAction",
         "/chatForm.jsp", "/msgs.jsp", "/chatAction", "/logoutAction", "/attachment",
-        "/profileForm", "/profileAction", "/profileCard", "/roomAction", "/roomsSidebar"})
+        "/profileForm", "/profileAction", "/profileCard", "/roomAction", "/roomsSidebar", "/searchMessages"})
 public class AuthFilter implements Filter {
     @Override public void init(FilterConfig filterConfig) { }
 
@@ -66,6 +66,7 @@ public class AuthFilter implements Filter {
                 return;
             }
             if ("/attachment".equals(path) || "/profileCard".equals(path) || "/roomsSidebar".equals(path)
+                    || "/searchMessages".equals(path)
                     || ("/roomAction".equals(path) && "1".equals(httpRequest.getHeader("X-Chat-Action")))) {
                 httpResponse.sendError(HttpServletResponse.SC_UNAUTHORIZED);
                 return;

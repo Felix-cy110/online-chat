@@ -42,6 +42,13 @@
     request.setAttribute("pendingCounts", chatRoom.pendingRequestCountsForOwner(customer.getAccount()));
     request.setAttribute("myApplications", chatRoom.listUserApplications(customer.getAccount()));
     String encodedRoom = URLEncoder.encode(roomNo, "UTF-8");
+    String rawJump = request.getParameter("jump");
+    String jumpParam = "";
+    if (rawJump != null && rawJump.trim().matches("[1-9][0-9]{0,9}")) {
+        jumpParam = rawJump.trim();
+    }
+    String msgsFrameSrc = request.getContextPath() + "/msgs.jsp?view=messages&room=" + encodedRoom
+            + (jumpParam.isEmpty() ? "" : "&jump=" + jumpParam);
     DateTimeFormatter roomTimeFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
     ChatMessage.Quote quote = (ChatMessage.Quote) request.getAttribute("quote");
 %>
@@ -51,11 +58,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><%= escape(currentRoomObj.name) %> · 在线交流系统</title>
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=msg1">
-    <script defer src="${pageContext.request.contextPath}/assets/profile.js?v=msg1"></script>
-    <script defer src="${pageContext.request.contextPath}/assets/mentions.js?v=msg1"></script>
-    <script defer src="${pageContext.request.contextPath}/assets/attachments.js?v=msg1"></script>
-    <script defer src="${pageContext.request.contextPath}/assets/rooms.js?v=msg1"></script>
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=search1">
+    <script defer src="${pageContext.request.contextPath}/assets/profile.js?v=search1"></script>
+    <script defer src="${pageContext.request.contextPath}/assets/mentions.js?v=search1"></script>
+    <script defer src="${pageContext.request.contextPath}/assets/attachments.js?v=search1"></script>
+    <script defer src="${pageContext.request.contextPath}/assets/rooms.js?v=search1"></script>
 </head>
 <body class="chat-page" data-room="<%= escape(roomNo) %>" data-room-type="<%= isDm ? "dm" : isCustomRoom ? "room" : "public" %>" data-room-token="<%= escape(roomToken) %>">
 <%@ include file="/WEB-INF/notice.jspf" %>
@@ -86,6 +93,10 @@
         <% } else { %>
         <button type="button" id="leave-room" class="ghost-btn" data-room="<%= escape(roomNo) %>" data-name="<%= escape(currentRoomObj.name) %>">退出房间</button>
         <% } } %>
+        <button type="button" id="open-search" class="search-trigger" title="全局搜索聊天记录 (⌘K / Ctrl+K)" aria-label="全局搜索聊天记录">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span>搜索记录</span>
+        </button>
         <button type="button" id="toggle-members" aria-controls="members-panel" aria-expanded="true" title="<%= isDm ? "收起对方资料" : "收起在线成员" %>" aria-label="<%= isDm ? "对方资料" : "在线成员" %>">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg>
         </button>
@@ -113,7 +124,7 @@
         </div>
         <% } %>
         <div class="conversation-viewport">
-            <iframe class="conversation-panel" src="${pageContext.request.contextPath}/msgs.jsp?view=messages&amp;room=<%= encodedRoom %>" title="聊天消息"></iframe>
+            <iframe class="conversation-panel" src="<%= escape(msgsFrameSrc) %>" title="聊天消息"></iframe>
         </div>
         <aside class="online-panel" id="members-panel" aria-label="在线成员">
             <iframe src="${pageContext.request.contextPath}/msgs.jsp?view=users&amp;room=<%= encodedRoom %>" title="当前在线用户"></iframe>
@@ -187,6 +198,28 @@
             <button type="submit">提交申请</button>
         </div>
     </form>
+</dialog>
+<dialog id="search-dialog" class="room-dialog search-dialog" aria-labelledby="search-dialog-title">
+    <div class="search-dialog-header">
+        <h2 id="search-dialog-title">全局搜索聊天记录</h2>
+        <button type="button" class="dialog-close dialog-cancel" aria-label="关闭搜索">×</button>
+    </div>
+    <form id="global-search-form" class="search-bar" action="${pageContext.request.contextPath}/searchMessages" method="get">
+        <input id="global-search-input" type="search" name="q" maxlength="100" autocomplete="off"
+               placeholder="搜索所有房间、公共聊天室和私聊中的消息或文件名…">
+        <button type="submit">搜索</button>
+    </form>
+    <div class="search-tabs" role="tablist" aria-label="搜索范围">
+        <button type="button" class="search-tab active" role="tab" aria-selected="true" data-scope="all">全部</button>
+        <button type="button" class="search-tab" role="tab" aria-selected="false" data-scope="public">公共聊天室</button>
+        <button type="button" class="search-tab" role="tab" aria-selected="false" data-scope="room">自定义房间</button>
+        <button type="button" class="search-tab" role="tab" aria-selected="false" data-scope="dm">私聊</button>
+    </div>
+    <p id="search-status" class="search-status" aria-live="polite">快捷键：⌘K / Ctrl+K</p>
+    <div id="search-results" class="search-results" aria-live="polite">
+        <p class="search-empty">输入关键词，搜索公共聊天室、已加入房间及私聊的全部历史消息。</p>
+    </div>
+    <button type="button" id="search-load-more" class="secondary search-load-more" hidden>加载更多结果</button>
 </dialog>
 <dialog id="start-dm-dialog" class="room-dialog" aria-labelledby="start-dm-title">
     <h2 id="start-dm-title">发起私聊</h2>

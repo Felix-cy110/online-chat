@@ -25,6 +25,14 @@
     const confirmMessage = document.getElementById('confirm-message');
     const confirmOk = document.getElementById('confirm-ok');
     const confirmCancel = document.getElementById('confirm-cancel');
+    const openSearch = document.getElementById('open-search');
+    const searchDialog = document.getElementById('search-dialog');
+    const searchForm = document.getElementById('global-search-form');
+    const searchInput = document.getElementById('global-search-input');
+    const searchResults = document.getElementById('search-results');
+    const searchStatus = document.getElementById('search-status');
+    const searchLoadMore = document.getElementById('search-load-more');
+    const searchTabs = searchDialog ? Array.from(searchDialog.querySelectorAll('.search-tab')) : [];
     const membersFrame = document.querySelector('#members-panel iframe');
     const messagesFrame = document.querySelector('.conversation-panel');
     let confirmAction = null;
@@ -445,6 +453,151 @@
         window.startDirectChat(dmBtn.dataset.dmAccount).finally(() => { dmBtn.disabled = false; });
     });
 
+    let searchScope = 'all';
+    let searchLastId = 0;
+    let searchTimer = null;
+    let searchSeq = 0;
+
+    function setSearchEmpty(text) {
+        if (!searchResults) return;
+        const p = document.createElement('p');
+        p.className = 'search-empty';
+        p.textContent = text;
+        searchResults.replaceChildren(p);
+    }
+
+    async function runGlobalSearch(append) {
+        if (!searchInput || !searchResults) return;
+        const q = searchInput.value.trim();
+        if (!q) {
+            searchSeq++;
+            if (searchStatus) searchStatus.textContent = '快捷键：⌘K / Ctrl+K';
+            if (searchLoadMore) searchLoadMore.hidden = true;
+            searchLastId = 0;
+            setSearchEmpty('输入关键词，搜索公共聊天室、已加入房间及私聊的全部历史消息。');
+            return;
+        }
+        const seq = ++searchSeq;
+        if (!append) {
+            searchLastId = 0;
+            if (searchLoadMore) searchLoadMore.hidden = true;
+            if (searchStatus) searchStatus.textContent = '正在搜索…';
+        } else if (searchLoadMore) {
+            searchLoadMore.disabled = true;
+            searchLoadMore.textContent = '正在加载…';
+        }
+        try {
+            const params = new URLSearchParams({q, scope: searchScope});
+            if (append && searchLastId > 0) params.set('before', String(searchLastId));
+            const response = await fetch('searchMessages?' + params.toString());
+            if (response.status === 401 || response.redirected) {
+                window.location.replace('loginForm.jsp');
+                return;
+            }
+            if (!response.ok) throw new Error();
+            const html = await response.text();
+            if (seq !== searchSeq) return;
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const meta = doc.querySelector('.search-meta');
+            const hasMore = meta && meta.dataset.hasMore === 'true';
+            const lastId = meta ? Number(meta.dataset.lastId || '0') : 0;
+            const nodes = Array.from(doc.body.children).filter(el => !el.classList.contains('search-meta'));
+            if (append) {
+                searchResults.append(...nodes);
+            } else {
+                searchResults.replaceChildren(...nodes);
+                searchResults.scrollTop = 0;
+            }
+            searchLastId = lastId;
+            if (searchLoadMore) {
+                searchLoadMore.hidden = !hasMore;
+                searchLoadMore.disabled = false;
+                searchLoadMore.textContent = '加载更多结果';
+            }
+            const totalShown = searchResults.querySelectorAll('.search-result-item').length;
+            if (searchStatus) {
+                searchStatus.textContent = totalShown === 0
+                    ? '未找到匹配消息'
+                    : '已找到 ' + totalShown + (hasMore ? '+' : '') + ' 条相关消息';
+            }
+        } catch (error) {
+            if (seq !== searchSeq) return;
+            if (searchStatus) searchStatus.textContent = '搜索失败，请稍后重试。';
+            if (searchLoadMore) {
+                searchLoadMore.disabled = false;
+                searchLoadMore.textContent = '重试加载更多';
+            }
+            if (!append) setSearchEmpty('搜索请求失败，请检查网络或重试。');
+        }
+    }
+
+    function openGlobalSearch() {
+        if (!searchDialog || !searchDialog.showModal) return;
+        if (!searchDialog.open) searchDialog.showModal();
+        if (searchInput) {
+            searchInput.focus();
+            searchInput.select();
+        }
+    }
+
+    if (openSearch) openSearch.addEventListener('click', openGlobalSearch);
+    if (searchForm) {
+        searchForm.addEventListener('submit', function (event) {
+            event.preventDefault();
+            clearTimeout(searchTimer);
+            runGlobalSearch(false);
+        });
+    }
+    if (searchInput) {
+        searchInput.addEventListener('input', function () {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(() => runGlobalSearch(false), 260);
+        });
+    }
+    searchTabs.forEach(tab => {
+        tab.addEventListener('click', function () {
+            searchScope = tab.dataset.scope || 'all';
+            searchTabs.forEach(other => {
+                const active = other === tab;
+                other.classList.toggle('active', active);
+                other.setAttribute('aria-selected', String(active));
+            });
+            clearTimeout(searchTimer);
+            runGlobalSearch(false);
+        });
+    });
+    if (searchLoadMore) {
+        searchLoadMore.addEventListener('click', () => runGlobalSearch(true));
+    }
+    if (searchResults) {
+        searchResults.addEventListener('click', function (event) {
+            const item = event.target.closest('.search-result-item');
+            if (!item || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+                return;
+            }
+            if (item.dataset.room === roomNo && messagesFrame) {
+                event.preventDefault();
+                if (searchDialog && searchDialog.open) searchDialog.close();
+                const jumpId = item.dataset.msgId;
+                const frameUrl = 'msgs.jsp?view=messages&room=' + encodeURIComponent(roomNo) + '&jump=' + encodeURIComponent(jumpId);
+                messagesFrame.src = frameUrl;
+                if (window.history && window.history.replaceState) {
+                    const url = new URL(window.location.href);
+                    url.searchParams.set('room', roomNo);
+                    url.searchParams.set('jump', jumpId);
+                    window.history.replaceState(null, '', url.toString());
+                }
+            }
+        });
+    }
+    document.addEventListener('keydown', function (event) {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+            event.preventDefault();
+            openGlobalSearch();
+        }
+    });
+
+    window.openGlobalSearch = openGlobalSearch;
     window.openConfirm = openConfirm;
     window.refreshRooms = refreshRooms;
     window.setInterval(refreshRooms, 10000);

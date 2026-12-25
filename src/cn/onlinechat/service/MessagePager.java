@@ -43,6 +43,11 @@ public final class MessagePager {
         return new Page(rows, !forward && more, forward && more, latestId);
     }
 
+    Page readAround(String roomNo, String viewerAccount, int targetId, int latestId) throws SQLException {
+        MessageDao.AroundResult result = dao.readAround(roomNo, viewerAccount, targetId, 10);
+        return new Page(result.messages, result.hasOlder, result.hasNewer, latestId);
+    }
+
     public static final class Page {
         public final List<ChatMessage> messages;
         public final boolean hasOlder;
