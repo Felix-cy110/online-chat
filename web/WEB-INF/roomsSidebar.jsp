@@ -1,11 +1,18 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.Room,cn.onlinechat.model.RoomRequest,java.net.URLEncoder,java.util.Collections,java.util.List,java.util.Map" %>
+<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.DmConversation,cn.onlinechat.model.Room,cn.onlinechat.model.RoomRequest,java.net.URLEncoder,java.util.Collections,java.util.List,java.util.Map,java.util.Set" %>
 <%@ include file="/WEB-INF/html.jspf" %>
+<%@ include file="/WEB-INF/avatar.jspf" %>
 <%
     Customer viewer = (Customer) session.getAttribute("customer");
     String currentRoom = (String) request.getAttribute("currentRoom");
     if (currentRoom == null) currentRoom = Room.PUBLIC_NO;
     Room currentRoomObj = (Room) request.getAttribute("currentRoomObj");
+    @SuppressWarnings("unchecked")
+    List<DmConversation> myDms = (List<DmConversation>) request.getAttribute("myDms");
+    if (myDms == null) myDms = Collections.emptyList();
+    @SuppressWarnings("unchecked")
+    Set<String> onlineAccounts = (Set<String>) request.getAttribute("onlineAccounts");
+    if (onlineAccounts == null) onlineAccounts = Collections.emptySet();
     @SuppressWarnings("unchecked")
     List<Room> myRooms = (List<Room>) request.getAttribute("myRooms");
     if (myRooms == null) myRooms = Collections.emptyList();
@@ -17,12 +24,19 @@
     if (myApplications == null) myApplications = Collections.emptyList();
     String ctx = request.getContextPath();
 %>
-<% if (currentRoomObj != null && !currentRoomObj.isPublic()) { %>
+<% if (currentRoomObj != null && currentRoomObj.isCustomRoom()) { %>
 <div class="rooms-meta" hidden
      data-room-no="<%= escape(currentRoomObj.roomNo) %>"
+     data-room-type="room"
      data-room-name="<%= escape(currentRoomObj.name) %>"
      data-room-desc="<%= escape(currentRoomObj.description) %>"
      data-room-announcement="<%= escape(currentRoomObj.announcement) %>"></div>
+<% } else if (currentRoomObj != null && currentRoomObj.isDm()) { %>
+<div class="rooms-meta" hidden
+     data-room-no="<%= escape(currentRoomObj.roomNo) %>"
+     data-room-type="dm"
+     data-room-name="<%= escape(currentRoomObj.name) %>"
+     data-peer-online="<%= onlineAccounts.contains(currentRoomObj.peerAccount) %>"></div>
 <% } %>
 <section class="rooms-group" aria-label="公共空间">
     <h2 class="rooms-heading">公共空间</h2>
@@ -33,6 +47,30 @@
             <small>全体注册成员</small>
         </span>
     </a>
+</section>
+<section class="rooms-group" aria-label="私聊">
+    <h2 class="rooms-heading">私聊 <span><%= myDms.size() %></span></h2>
+    <% if (myDms.isEmpty()) { %>
+    <p class="rooms-empty">暂无私聊，可点上方发起或点击成员</p>
+    <% } else {
+        for (DmConversation dm : myDms) {
+            boolean isActive = dm.dmNo.equals(currentRoom);
+            boolean peerOnline = onlineAccounts.contains(dm.peerAccount);
+            Customer peer = new Customer(dm.peerAccount, dm.peerName);
+            String preview = dm.lastMsgBody.replace('\r', ' ').replace('\n', ' ').trim();
+            String subText = preview.isEmpty() ? (peerOnline ? "在线" : "离线") : preview;
+            String href = ctx + "/chatForm.jsp?room=" + URLEncoder.encode(dm.dmNo, "UTF-8");
+            String badgeText = dm.unreadCount > 99 ? "99+" : String.valueOf(dm.unreadCount);
+    %>
+    <a class="room-item dm-item<%= isActive ? " active" : "" %>" href="<%= href %>" title="与 <%= escape(dm.peerName) %>（<%= escape(dm.peerAccount) %>）私聊">
+        <span class="dm-avatar-wrap<%= peerOnline ? " is-online" : "" %>"><%= avatar(peer) %></span>
+        <span class="room-meta">
+            <strong><%= escape(dm.peerName) %></strong>
+            <small><%= escape(subText) %></small>
+        </span>
+        <% if (!isActive && dm.unreadCount > 0) { %><span class="pending-badge" title="<%= dm.unreadCount %> 条未读私聊"><%= badgeText %></span><% } %>
+    </a>
+    <% } } %>
 </section>
 <section class="rooms-group" aria-label="我的房间">
     <h2 class="rooms-heading">我的房间 <span><%= myRooms.size() %></span></h2>

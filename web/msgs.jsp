@@ -2,7 +2,7 @@
 <%@ page import="cn.onlinechat.model.ChatMessage,cn.onlinechat.model.Customer,cn.onlinechat.model.Room,cn.onlinechat.model.RoomRequest,cn.onlinechat.service.ChatRoom,cn.onlinechat.web.AppContextListener,java.time.ZoneId,java.time.format.DateTimeFormatter,java.util.List" %>
 <%@ include file="/WEB-INF/html.jspf" %>
 <%@ include file="/WEB-INF/avatar.jspf" %>
-<%@ page import="cn.onlinechat.dao.MemberDirectory,cn.onlinechat.service.MessagePager,java.util.regex.Pattern,java.util.Map,java.util.StringJoiner" %>
+<%@ page import="cn.onlinechat.dao.CustomerDao,cn.onlinechat.dao.MemberDirectory,cn.onlinechat.model.Profile,cn.onlinechat.service.MessagePager,java.util.ArrayList,java.util.regex.Pattern,java.util.Map,java.util.StringJoiner" %>
 <%
     response.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
     String view = request.getParameter("view");
@@ -12,6 +12,38 @@
     boolean fragment = !usersView && (before != null || after != null);
     ChatRoom room = (ChatRoom) application.getAttribute(AppContextListener.CHAT_ROOM);
     Customer viewer = (Customer) session.getAttribute("customer");
+    if ("dmUsers".equals(view)) {
+        List<Customer> all = MemberDirectory.list((String) application.getAttribute(AppContextListener.DATABASE_PATH));
+        List<Customer> onlineList = new ArrayList<>();
+        List<Customer> offlineList = new ArrayList<>();
+        for (Customer member : all) {
+            if (viewer.getAccount().equals(member.getAccount())) continue;
+            if (room.isAccountOnline(member.getAccount())) onlineList.add(member);
+            else offlineList.add(member);
+        }
+        List<Customer> ordered = new ArrayList<>(onlineList.size() + offlineList.size());
+        ordered.addAll(onlineList);
+        ordered.addAll(offlineList);
+        if (ordered.isEmpty()) {
+%>
+<p class="dm-picker-empty">暂无其他注册成员</p>
+<%      } else {
+            for (Customer member : ordered) {
+                boolean online = room.isAccountOnline(member.getAccount());
+                String searchKey = (member.getName() + " " + member.getAccount()).toLowerCase();
+%>
+<button type="button" class="dm-picker-item" role="listitem" data-dm-account="<%= escape(member.getAccount()) %>" data-search="<%= escape(searchKey) %>">
+    <span class="dm-avatar-wrap<%= online ? " is-online" : "" %>"><%= avatar(member) %></span>
+    <span class="dm-picker-meta">
+        <strong><%= escape(member.getName()) %></strong>
+        <small><%= escape(member.getAccount()) %></small>
+    </span>
+    <span class="dm-status <%= online ? "online" : "offline" %>"><%= online ? "在线" : "离线" %></span>
+</button>
+<%          }
+        }
+        return;
+    }
     String roomNo = ChatRoom.normalizeRoomNo(request.getParameter("room"));
     ChatRoom.AccessResult access = room.checkAccess(roomNo, viewer.getAccount());
     if (!access.allowed) {
@@ -39,9 +71,12 @@
         List<Customer> members = currentRoom.isPublic()
                 ? MemberDirectory.list((String) application.getAttribute(AppContextListener.DATABASE_PATH))
                 : room.getRoomMembers(roomNo);
+        if (!currentRoom.isDm()) {
 %>
 <div role="option" data-name="全体成员">全体成员</div>
-<%      for (Customer member : members) { %>
+<%      }
+        for (Customer member : members) {
+            if (currentRoom.isDm() && viewer.getAccount().equals(member.getAccount())) continue; %>
 <div role="option" data-name="<%= escape(member.getName()) %>">
     <%= escape(member.getName()) %> <small><%= escape(member.getAccount()) %></small>
 </div>
@@ -80,23 +115,49 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=rooms3">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=dm1">
     <title>聊天信息</title>
 </head>
 <body class="frame-page <%= usersView ? "members-view" : "messages-view" %>">
 <% }
    if (usersView) {
-    if (currentRoom.isPublic()) {
+    if (currentRoom.isDm()) {
+        CustomerDao customerDao = (CustomerDao) application.getAttribute(AppContextListener.CUSTOMER_DAO);
+        Profile peerProfile = customerDao.profile(currentRoom.peerAccount);
+        boolean peerOnline = room.isAccountOnline(currentRoom.peerAccount);
+        Customer peer = new Customer(currentRoom.peerAccount, peerProfile == null ? currentRoom.name : peerProfile.name); %>
+<section id="users" class="dm-peer-panel" aria-label="对方资料">
+    <h2 class="user-total">对方资料</h2>
+    <div class="dm-peer-card">
+        <span class="dm-peer-avatar<%= peerOnline ? " is-online" : "" %>"><%= avatar(peer) %></span>
+        <h3><%= escape(peer.getName()) %></h3>
+        <span class="dm-status <%= peerOnline ? "online" : "offline" %>"><%= peerOnline ? "在线" : "离线" %></span>
+        <p class="dm-peer-bio"><%= peerProfile == null || peerProfile.bio.isEmpty() ? "暂无个人简介" : escape(peerProfile.bio) %></p>
+        <dl>
+            <div><dt>账号</dt><dd><%= escape(peer.getAccount()) %></dd></div>
+            <% if (peerProfile != null && !peerProfile.department.isEmpty()) { %><div><dt>部门</dt><dd><%= escape(peerProfile.department) %></dd></div><% } %>
+            <% if (peerProfile != null && !peerProfile.phone.isEmpty()) { %><div><dt>手机号</dt><dd><%= escape(peerProfile.phone) %></dd></div><% } %>
+            <% if (peerProfile != null && !peerProfile.email.isEmpty()) { %><div><dt>邮箱</dt><dd><%= escape(peerProfile.email) %></dd></div><% } %>
+        </dl>
+    </div>
+</section>
+<%  } else if (currentRoom.isPublic()) {
         List<Customer> users = room.getOnlineUsers(); %>
 <section id="users" aria-label="在线用户">
     <h2 class="user-total">在线成员 <span><%= users.size() %></span></h2>
-    <% for (Customer user : users) { %>
+    <% for (Customer user : users) {
+        boolean isSelf = viewer.getAccount().equals(user.getAccount()); %>
     <div class="online-user">
         <%= profileTrigger(user) %>
         <span class="member-info">
-            <button type="button" class="mention-user" data-name="<%= escape(user.getName()) %>" title="点击 @ 该成员"><%= escape(user.getName()) %></button><% if (viewer.getAccount().equals(user.getAccount())) { %><em>我</em><% } %>
+            <button type="button" class="mention-user" data-name="<%= escape(user.getName()) %>" title="点击 @ 该成员"><%= escape(user.getName()) %></button><% if (isSelf) { %><em>我</em><% } %>
             <% if (!user.getName().equals(user.getAccount())) { %><small><%= escape(user.getAccount()) %></small><% } %>
         </span>
+        <% if (!isSelf) { %>
+        <span class="member-actions">
+            <button type="button" class="dm-quick-btn" data-dm-account="<%= escape(user.getAccount()) %>" title="发起私聊">私聊</button>
+        </span>
+        <% } %>
     </div>
     <% } %>
 </section>
@@ -127,30 +188,38 @@
     <% } %>
     <h2 class="user-total">在线成员 <span><%= onlineMembers.size() %></span></h2>
     <% for (Customer user : onlineMembers) {
-        boolean memberIsOwner = currentRoom.isOwner(user.getAccount()); %>
+        boolean memberIsOwner = currentRoom.isOwner(user.getAccount());
+        boolean isSelf = viewer.getAccount().equals(user.getAccount()); %>
     <div class="online-user">
         <%= profileTrigger(user) %>
         <span class="member-info">
-            <button type="button" class="mention-user" data-name="<%= escape(user.getName()) %>" title="点击 @ 该成员"><%= escape(user.getName()) %></button><% if (memberIsOwner) { %><em class="tag-owner">房主</em><% } %><% if (viewer.getAccount().equals(user.getAccount())) { %><em>我</em><% } %>
+            <button type="button" class="mention-user" data-name="<%= escape(user.getName()) %>" title="点击 @ 该成员"><%= escape(user.getName()) %></button><% if (memberIsOwner) { %><em class="tag-owner">房主</em><% } %><% if (isSelf) { %><em>我</em><% } %>
             <% if (!user.getName().equals(user.getAccount())) { %><small><%= escape(user.getAccount()) %></small><% } %>
         </span>
-        <% if (isOwner && !memberIsOwner) { %>
-        <button type="button" class="kick-btn room-member-action" data-action="kick" data-account="<%= escape(user.getAccount()) %>" data-name="<%= escape(user.getName()) %>">踢出</button>
+        <% if (!isSelf || (isOwner && !memberIsOwner)) { %>
+        <span class="member-actions">
+            <% if (!isSelf) { %><button type="button" class="dm-quick-btn" data-dm-account="<%= escape(user.getAccount()) %>" title="发起私聊">私聊</button><% } %>
+            <% if (isOwner && !memberIsOwner) { %><button type="button" class="kick-btn room-member-action" data-action="kick" data-account="<%= escape(user.getAccount()) %>" data-name="<%= escape(user.getName()) %>">踢出</button><% } %>
+        </span>
         <% } %>
     </div>
     <% } %>
     <% if (!offlineMembers.isEmpty()) { %>
     <h2 class="user-total offline-total">离线成员 <span><%= offlineMembers.size() %></span></h2>
     <% for (Customer user : offlineMembers) {
-        boolean memberIsOwner = currentRoom.isOwner(user.getAccount()); %>
+        boolean memberIsOwner = currentRoom.isOwner(user.getAccount());
+        boolean isSelf = viewer.getAccount().equals(user.getAccount()); %>
     <div class="online-user offline-user">
         <%= profileTrigger(user) %>
         <span class="member-info">
             <button type="button" class="mention-user" data-name="<%= escape(user.getName()) %>" title="点击 @ 该成员"><%= escape(user.getName()) %></button><% if (memberIsOwner) { %><em class="tag-owner">房主</em><% } %>
             <% if (!user.getName().equals(user.getAccount())) { %><small><%= escape(user.getAccount()) %></small><% } %>
         </span>
-        <% if (isOwner && !memberIsOwner) { %>
-        <button type="button" class="kick-btn room-member-action" data-action="kick" data-account="<%= escape(user.getAccount()) %>" data-name="<%= escape(user.getName()) %>">踢出</button>
+        <% if (!isSelf || (isOwner && !memberIsOwner)) { %>
+        <span class="member-actions">
+            <% if (!isSelf) { %><button type="button" class="dm-quick-btn" data-dm-account="<%= escape(user.getAccount()) %>" title="发起私聊">私聊</button><% } %>
+            <% if (isOwner && !memberIsOwner) { %><button type="button" class="kick-btn room-member-action" data-action="kick" data-account="<%= escape(user.getAccount()) %>" data-name="<%= escape(user.getName()) %>">踢出</button><% } %>
+        </span>
         <% } %>
     </div>
     <% } } %>
@@ -165,7 +234,9 @@
         return;
     }
     String myName = Pattern.quote(escape(viewer.getName()));
-    Pattern mention = Pattern.compile("(?<!\\S)@(?:全体成员|" + myName + ")(?=\\s|$)");
+    Pattern mention = Pattern.compile(currentRoom.isDm()
+            ? "(?<!\\S)@" + myName + "(?=\\s|$)"
+            : "(?<!\\S)@(?:全体成员|" + myName + ")(?=\\s|$)");
     DateTimeFormatter timeFormat = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault());
     DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("M月d日").withZone(ZoneId.systemDefault()); %>
 <% if (!fragment) { %>
@@ -193,7 +264,11 @@
              data-sender="<%= escape(sender.getAccount()) %>" data-sent="<%= message.getSentAt().getEpochSecond() %>">
         <div class="sender">
             <%= profileTrigger(sender) %>
+            <% if (currentRoom.isDm()) { %>
+            <span class="sender-name" data-name="<%= name %>"><%= name %></span>
+            <% } else { %>
             <button type="button" class="mention-user" data-name="<%= name %>" title="点击 @ 该成员"><%= name %></button>
+            <% } %>
             <time><%= time %></time>
         </div>
         <div class="bubble">
@@ -230,10 +305,15 @@
 </section>
 <% if (fragment) return; %>
 <button type="button" id="latest" class="history-control" hidden></button>
-<script src="${pageContext.request.contextPath}/assets/history.js?v=rooms3"></script>
+<script src="${pageContext.request.contextPath}/assets/history.js?v=dm1"></script>
 <% } %>
 <script>
     document.addEventListener('click', function (event) {
+        const dmBtn = event.target.closest('[data-dm-account]');
+        if (dmBtn && window.parent.startDirectChat) {
+            window.parent.startDirectChat(dmBtn.dataset.dmAccount);
+            return;
+        }
         const image = event.target.closest('.chat-image');
         if (image && window.parent.viewImage) window.parent.viewImage(image.dataset.url, image.querySelector('img').alt);
         const user = event.target.closest('.mention-user');

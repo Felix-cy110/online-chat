@@ -1,10 +1,12 @@
 package cn.onlinechat.service;
 
+import cn.onlinechat.dao.DmDao;
 import cn.onlinechat.dao.MessageDao;
 import cn.onlinechat.dao.RoomDao;
 import cn.onlinechat.model.Attachment;
 import cn.onlinechat.model.ChatMessage;
 import cn.onlinechat.model.Customer;
+import cn.onlinechat.model.DmConversation;
 import cn.onlinechat.model.Room;
 import cn.onlinechat.model.RoomRequest;
 
@@ -13,13 +15,16 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class ChatRoom {
     private final MessageDao messageDao;
     private final RoomDao roomDao;
+    private final DmDao dmDao;
     private final MessagePager pager;
     private int globalLastId;
     private final Map<String, Customer> online = new LinkedHashMap<String, Customer>();
@@ -68,9 +73,10 @@ public class ChatRoom {
         }
     }
 
-    public ChatRoom(MessageDao messageDao, RoomDao roomDao) throws SQLException {
+    public ChatRoom(MessageDao messageDao, RoomDao roomDao, DmDao dmDao) throws SQLException {
         this.messageDao = messageDao;
         this.roomDao = roomDao;
+        this.dmDao = dmDao;
         this.pager = new MessagePager(messageDao);
         this.globalLastId = messageDao.latestId();
         this.roomStates.put(Room.PUBLIC_NO, new RoomState(messageDao.latestId(Room.PUBLIC_NO)));
@@ -94,6 +100,13 @@ public class ChatRoom {
     public synchronized AccessResult checkAccess(String rawRoomNo, String account) throws SQLException {
         String roomNo = normalizeRoomNo(rawRoomNo);
         if (Room.PUBLIC_NO.equals(roomNo)) return AccessResult.allow(Room.publicRoom());
+        if (Room.isDmNo(roomNo)) {
+            DmConversation dm = dmDao.findByNoForViewer(roomNo, account);
+            if (dm == null) {
+                return AccessResult.deny(null, 403, "dm_denied", "您无权访问该私聊会话或会话不存在。");
+            }
+            return AccessResult.allow(Room.dmRoom(dm.dmNo, new Customer(dm.peerAccount, dm.peerName), dm.createdAt));
+        }
         Room room = roomDao.findRoom(roomNo);
         if (room == null) {
             return AccessResult.deny(null, 404, "not_found", "该房间不存在。");
@@ -124,6 +137,9 @@ public class ChatRoom {
         String roomNo = normalizeRoomNo(rawRoomNo);
         if (Room.PUBLIC_NO.equals(roomNo)) {
             throw new RoomAccessException(AccessResult.deny(Room.publicRoom(), 403, "not_owner", "公共聊天室不支持该操作。"));
+        }
+        if (Room.isDmNo(roomNo)) {
+            throw new RoomAccessException(AccessResult.deny(null, 403, "not_owner", "私聊会话不支持该操作。"));
         }
         Room room = roomDao.findRoom(roomNo);
         if (room == null) {
@@ -174,9 +190,13 @@ public class ChatRoom {
         requireAccess(roomNo, sender.getAccount());
         // 全局递增消息编号；只有 Access 写入成功才推进游标。
         int nextId = globalLastId + 1;
-        messageDao.insert(roomNo, new ChatMessage(nextId, sender, text, Instant.now(), quote, attachment));
+        Instant now = Instant.now();
+        messageDao.insert(roomNo, new ChatMessage(nextId, sender, text, now, quote, attachment));
         globalLastId = nextId;
         state(roomNo).lastId = nextId;
+        if (Room.isDmNo(roomNo)) {
+            dmDao.recordMessage(roomNo, sender.getAccount(), nextId, now);
+        }
     }
 
     public synchronized Attachment attachment(int id, String account) throws SQLException {
@@ -227,11 +247,26 @@ public class ChatRoom {
         requireAccess(roomNo, account);
         RoomState s = state(roomNo);
         expireNotices(s);
-        return pager.read(roomNo, before, after, s.lastId, s.notices);
+        MessagePager.Page page = pager.read(roomNo, before, after, s.lastId, s.notices);
+        if (Room.isDmNo(roomNo) && before == null && s.lastId > 0) {
+            int readUpTo = page.hasNewer && !page.messages.isEmpty()
+                    ? page.messages.get(page.messages.size() - 1).getId()
+                    : s.lastId;
+            dmDao.markRead(roomNo, account, readUpTo);
+        }
+        return page;
     }
 
     public synchronized List<Customer> getOnlineUsers() {
         return Collections.unmodifiableList(new ArrayList<Customer>(online.values()));
+    }
+
+    public synchronized Set<String> getOnlineAccounts() {
+        Set<String> accounts = new HashSet<>();
+        for (Customer user : online.values()) {
+            accounts.add(user.getAccount());
+        }
+        return accounts;
     }
 
     public synchronized boolean isAccountOnline(String account) {
@@ -241,9 +276,19 @@ public class ChatRoom {
         return false;
     }
 
+    public synchronized DmConversation openDm(String sessionId, String targetAccount) throws SQLException {
+        Customer viewer = member(sessionId);
+        return dmDao.openOrCreate(viewer.getAccount(), targetAccount);
+    }
+
+    public List<DmConversation> listUserDms(String account, String activeRoomNo) throws SQLException {
+        return dmDao.listUserDms(account, normalizeRoomNo(activeRoomNo));
+    }
+
     public synchronized List<Customer> getRoomMembers(String rawRoomNo) throws SQLException {
         String roomNo = normalizeRoomNo(rawRoomNo);
         if (Room.PUBLIC_NO.equals(roomNo)) return getOnlineUsers();
+        if (Room.isDmNo(roomNo)) return Collections.unmodifiableList(dmDao.listParticipants(roomNo));
         Room room = roomDao.findRoom(roomNo);
         List<Customer> members = roomDao.listRoomMembers(roomNo);
         if (room != null && !room.isPublic()) {
@@ -303,7 +348,7 @@ public class ChatRoom {
     public synchronized RoomDao.ApplyResult applyToJoin(String sessionId, String roomNo) throws SQLException {
         Customer applicant = member(sessionId);
         String trimmed = roomNo == null ? "" : roomNo.trim();
-        if (trimmed.isEmpty()) {
+        if (trimmed.isEmpty() || Room.isDmNo(trimmed)) {
             return new RoomDao.ApplyResult(RoomDao.ApplyResult.Outcome.NOT_FOUND, null);
         }
         if (Room.PUBLIC_NO.equalsIgnoreCase(trimmed)) {
@@ -350,6 +395,9 @@ public class ChatRoom {
         if (Room.PUBLIC_NO.equals(roomNo)) {
             throw new IllegalArgumentException("公共聊天室不能退出。");
         }
+        if (Room.isDmNo(roomNo)) {
+            throw new IllegalArgumentException("私聊会话不支持退出房间操作。");
+        }
         boolean removed = roomDao.leaveRoom(roomNo, user.getAccount());
         if (removed) {
             addSystem(roomNo, user.getName() + " 退出了房间");
@@ -378,7 +426,7 @@ public class ChatRoom {
 
     public synchronized List<RoomRequest> listPendingRequestsForRoom(String rawRoomNo, String viewerAccount) throws SQLException {
         String roomNo = normalizeRoomNo(rawRoomNo);
-        if (Room.PUBLIC_NO.equals(roomNo)) return Collections.emptyList();
+        if (Room.PUBLIC_NO.equals(roomNo) || Room.isDmNo(roomNo)) return Collections.emptyList();
         Room room = roomDao.findRoom(roomNo);
         if (room == null || !room.isActive() || !room.isOwner(viewerAccount)) return Collections.emptyList();
         return roomDao.listPendingRequestsForRoom(roomNo);

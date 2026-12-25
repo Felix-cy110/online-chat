@@ -1,6 +1,7 @@
 package cn.onlinechat.web;
 
 import cn.onlinechat.dao.CustomerDao;
+import cn.onlinechat.dao.DmDao;
 import cn.onlinechat.dao.MessageDao;
 import cn.onlinechat.dao.RoomDao;
 import cn.onlinechat.service.AttachmentStore;
@@ -78,6 +79,11 @@ public class AppContextListener implements ServletContextListener {
                         + "CONSTRAINT PK_T_ROOM_REQUEST PRIMARY KEY (ROOM_NO, ACCOUNT))");
                 createIfMissing(connection, "T_ROOM_MESSAGE", "CREATE TABLE T_ROOM_MESSAGE (MSG_ID LONG NOT NULL, "
                         + "ROOM_NO TEXT(16) NOT NULL, CONSTRAINT PK_T_ROOM_MESSAGE PRIMARY KEY (MSG_ID))");
+                createIfMissing(connection, "T_DM", "CREATE TABLE T_DM (DM_NO TEXT(16) NOT NULL, "
+                        + "USER_A TEXT(40) NOT NULL, USER_B TEXT(40) NOT NULL, "
+                        + "CREATED_AT DATETIME NOT NULL, LAST_MSG_ID LONG NOT NULL, LAST_MSG_AT DATETIME NOT NULL, "
+                        + "USER_A_READ_ID LONG NOT NULL, USER_B_READ_ID LONG NOT NULL, "
+                        + "CONSTRAINT PK_T_DM PRIMARY KEY (DM_NO))");
                 insertDemoUserIfMissing(connection, "0001", "123456", "李方");
                 insertDemoUserIfMissing(connection, "0002", "123456", "王伟");
                 insertDemoUserIfMissing(connection, "chenyang", "123456", "陈阳");
@@ -87,11 +93,12 @@ public class AppContextListener implements ServletContextListener {
             }
             AttachmentStore store = new AttachmentStore(dataDirectory.toPath().resolve("uploads"));
             RoomDao roomDao = new RoomDao(jdbcUrl);
+            DmDao dmDao = new DmDao(jdbcUrl);
             context.setAttribute(DATABASE_PATH, databaseFile.getAbsolutePath());
             context.setAttribute(CUSTOMER_DAO, new CustomerDao(jdbcUrl));
             context.setAttribute(ROOM_DAO, roomDao);
             context.setAttribute(ATTACHMENT_STORE, store);
-            context.setAttribute(CHAT_ROOM, new ChatRoom(new MessageDao(jdbcUrl), roomDao));
+            context.setAttribute(CHAT_ROOM, new ChatRoom(new MessageDao(jdbcUrl), roomDao, dmDao));
         } catch (Exception exception) {
             throw new IllegalStateException("无法初始化 Access 数据库", exception);
         }

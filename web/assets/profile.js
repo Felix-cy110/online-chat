@@ -102,6 +102,6 @@
     });
     card.addEventListener('mouseenter', () => clearTimeout(closeTimer));
     card.addEventListener('mouseleave', leave);
-    card.querySelector('button').addEventListener('click', () => close(true));
+    card.querySelector('.profile-card-close').addEventListener('click', () => close(true));
     window.addEventListener('resize', () => close(false));
 })();

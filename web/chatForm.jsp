@@ -1,5 +1,5 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.ChatMessage,cn.onlinechat.model.Room,cn.onlinechat.service.ChatRoom,cn.onlinechat.web.AppContextListener,java.net.URLEncoder,java.time.ZoneId,java.time.format.DateTimeFormatter,java.util.UUID" %>
+<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.ChatMessage,cn.onlinechat.model.Room,cn.onlinechat.service.ChatRoom,cn.onlinechat.web.AppContextListener,java.net.URLEncoder,java.time.ZoneId,java.time.format.DateTimeFormatter,java.util.Set,java.util.UUID" %>
 <%@ include file="/WEB-INF/html.jspf" %>
 <%@ include file="/WEB-INF/avatar.jspf" %>
 <%
@@ -15,6 +15,10 @@
     }
     Room currentRoomObj = access.room;
     boolean isOwner = currentRoomObj.isOwner(customer.getAccount());
+    boolean isDm = currentRoomObj.isDm();
+    boolean isCustomRoom = currentRoomObj.isCustomRoom();
+    Set<String> onlineAccounts = chatRoom.getOnlineAccounts();
+    boolean peerOnline = isDm && onlineAccounts.contains(currentRoomObj.peerAccount);
     session.setAttribute("activeRoom", roomNo);
     String roomToken = (String) session.getAttribute("roomToken");
     if (roomToken == null) {
@@ -30,6 +34,8 @@
     }
     request.setAttribute("currentRoom", roomNo);
     request.setAttribute("currentRoomObj", currentRoomObj);
+    request.setAttribute("myDms", chatRoom.listUserDms(customer.getAccount(), roomNo));
+    request.setAttribute("onlineAccounts", onlineAccounts);
     request.setAttribute("myRooms", chatRoom.listUserRooms(customer.getAccount()));
     request.setAttribute("pendingCounts", chatRoom.pendingRequestCountsForOwner(customer.getAccount()));
     request.setAttribute("myApplications", chatRoom.listUserApplications(customer.getAccount()));
@@ -43,26 +49,34 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><%= escape(currentRoomObj.name) %> · 在线交流系统</title>
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=rooms3">
-    <script defer src="${pageContext.request.contextPath}/assets/profile.js?v=rooms3"></script>
-    <script defer src="${pageContext.request.contextPath}/assets/mentions.js?v=rooms3"></script>
-    <script defer src="${pageContext.request.contextPath}/assets/attachments.js?v=rooms3"></script>
-    <script defer src="${pageContext.request.contextPath}/assets/rooms.js?v=rooms3"></script>
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=dm1">
+    <script defer src="${pageContext.request.contextPath}/assets/profile.js?v=dm1"></script>
+    <script defer src="${pageContext.request.contextPath}/assets/mentions.js?v=dm1"></script>
+    <script defer src="${pageContext.request.contextPath}/assets/attachments.js?v=dm1"></script>
+    <script defer src="${pageContext.request.contextPath}/assets/rooms.js?v=dm1"></script>
 </head>
-<body class="chat-page" data-room="<%= escape(roomNo) %>" data-room-token="<%= escape(roomToken) %>">
+<body class="chat-page" data-room="<%= escape(roomNo) %>" data-room-type="<%= isDm ? "dm" : isCustomRoom ? "room" : "public" %>" data-room-token="<%= escape(roomToken) %>">
 <%@ include file="/WEB-INF/notice.jspf" %>
 <main class="chat-shell">
     <header class="chat-header">
         <button type="button" id="toggle-rooms" aria-controls="rooms-panel" aria-expanded="true" title="收起房间列表" aria-label="房间列表">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
         </button>
+        <% if (isDm) {
+            Customer peerCustomer = new Customer(currentRoomObj.peerAccount, currentRoomObj.name); %>
+        <span class="dm-header-avatar<%= peerOnline ? " is-online" : "" %>"><%= avatar(peerCustomer) %></span>
+        <h1 id="room-title" class="dm-title"><%= escape(currentRoomObj.name) %></h1>
+        <span class="dm-tag">私聊</span>
+        <span id="dm-peer-status" class="dm-status <%= peerOnline ? "online" : "offline" %>"><%= peerOnline ? "在线" : "离线" %></span>
+        <% } else { %>
         <svg class="room-icon" viewBox="0 0 36 36" fill="none" aria-hidden="true">
             <rect width="36" height="36" rx="10" fill="#3370ff"/>
             <path d="M8 13a5 5 0 0 1 5-5h10a5 5 0 0 1 5 5v7a5 5 0 0 1-5 5h-6l-6 4v-4.4A5 5 0 0 1 8 20Z" fill="white"/>
             <path d="M13 14h10m-10 5h6" stroke="#3370ff" stroke-width="2" stroke-linecap="round"/>
         </svg>
         <h1 id="room-title"><%= escape(currentRoomObj.name) %></h1>
-        <% if (!currentRoomObj.isPublic()) { %>
+        <% } %>
+        <% if (isCustomRoom) { %>
         <button type="button" class="room-code" data-room="<%= escape(roomNo) %>" title="点击复制房间号">房间号 <%= escape(roomNo) %></button>
         <button type="button" id="open-room-info" class="ghost-btn">房间信息</button>
         <% if (isOwner) { %>
@@ -70,7 +84,7 @@
         <% } else { %>
         <button type="button" id="leave-room" class="ghost-btn" data-room="<%= escape(roomNo) %>" data-name="<%= escape(currentRoomObj.name) %>">退出房间</button>
         <% } } %>
-        <button type="button" id="toggle-members" aria-controls="members-panel" aria-expanded="true" title="收起在线成员" aria-label="在线成员">
+        <button type="button" id="toggle-members" aria-controls="members-panel" aria-expanded="true" title="<%= isDm ? "收起对方资料" : "收起在线成员" %>" aria-label="<%= isDm ? "对方资料" : "在线成员" %>">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg>
         </button>
         <a class="viewer" href="${pageContext.request.contextPath}/profileForm?room=<%= encodedRoom %>" title="编辑个人资料"><%= avatar(customer) %><span><%= escape(customer.getName()) %></span></a>
@@ -83,12 +97,13 @@
             <div class="rooms-toolbar">
                 <button type="button" id="open-create-room" class="room-tool-btn primary">创建房间</button>
                 <button type="button" id="open-join-room" class="room-tool-btn">加入房间</button>
+                <button type="button" id="open-start-dm" class="room-tool-btn dm-tool-btn">发起私聊</button>
             </div>
             <div id="rooms-list">
                 <jsp:include page="/WEB-INF/roomsSidebar.jsp" />
             </div>
         </aside>
-        <% if (!currentRoomObj.isPublic()) { %>
+        <% if (isCustomRoom) { %>
         <div class="room-banner" id="room-banner" <%= currentRoomObj.announcement.isEmpty() ? "hidden" : "" %>>
             <span class="banner-tag">公告</span>
             <span id="room-banner-text"><%= escape(currentRoomObj.announcement) %></span>
@@ -119,12 +134,12 @@
             </div>
             <div class="message-input">
                 <div id="mentions" role="listbox" aria-label="选择要提及的成员" hidden></div>
-                <textarea aria-label="输入聊天信息" name="msg" maxlength="500" placeholder="输入消息，使用 @ 提及成员，或粘贴图片和文件"
+                <textarea aria-label="输入聊天信息" name="msg" maxlength="500" placeholder="<%= isDm ? "发给 " + escape(currentRoomObj.name) + " 的私聊消息，支持粘贴图片和文件" : "输入消息，使用 @ 提及成员，或粘贴图片和文件" %>"
                           aria-autocomplete="list" aria-controls="mentions" aria-haspopup="listbox"
                           autocomplete="off" rows="2" required autofocus><%= escape((String) request.getAttribute("draft")) %></textarea>
             </div>
             <div class="composer-tools">
-                <button type="button" id="mention-trigger" title="提及成员" aria-label="提及成员" aria-controls="mentions" aria-expanded="false">@</button>
+                <button type="button" id="mention-trigger" title="提及成员" aria-label="提及成员" aria-controls="mentions" aria-expanded="false"<%= isDm ? " hidden" : "" %>>@</button>
                 <input id="file-picker" type="file" multiple hidden>
                 <button type="button" id="attach" title="添加图片或文件（单个不超过 1 GB）" aria-label="添加附件">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11-8.4 8.4a6 6 0 1 1-8.5-8.5l8.3-8.2a4 4 0 0 1 5.7 5.6l-8.4 8.4a2 2 0 1 1-2.8-2.8l7.6-7.6"/></svg>
@@ -171,7 +186,17 @@
         </div>
     </form>
 </dialog>
-<% if (!currentRoomObj.isPublic()) { %>
+<dialog id="start-dm-dialog" class="room-dialog" aria-labelledby="start-dm-title">
+    <h2 id="start-dm-title">发起私聊</h2>
+    <p class="dialog-desc">无需加好友，选择任意已注册成员即可直接私聊。</p>
+    <label for="dm-user-search">搜索成员</label>
+    <input id="dm-user-search" type="search" maxlength="40" placeholder="输入姓名或账号筛选" autocomplete="off">
+    <div id="dm-user-list" class="dm-picker-list" role="list" aria-live="polite"></div>
+    <div class="dialog-actions">
+        <button type="button" class="secondary dialog-cancel">取消</button>
+    </div>
+</dialog>
+<% if (isCustomRoom) { %>
 <dialog id="room-info-dialog" class="room-dialog" aria-labelledby="room-info-title">
     <h2 id="room-info-title">房间信息</h2>
     <dl class="room-info-dl">
@@ -243,10 +268,13 @@
     });
     const toggle = document.getElementById('toggle-members');
     const panel = document.getElementById('members-panel');
+    const isDmMode = document.body.dataset.roomType === 'dm';
     toggle.addEventListener('click', function () {
         panel.hidden = !panel.hidden;
         toggle.setAttribute('aria-expanded', String(!panel.hidden));
-        toggle.title = panel.hidden ? '展开在线成员' : '收起在线成员';
+        toggle.title = isDmMode
+            ? (panel.hidden ? '展开对方资料' : '收起对方资料')
+            : (panel.hidden ? '展开在线成员' : '收起在线成员');
     });
 </script>
 </body>

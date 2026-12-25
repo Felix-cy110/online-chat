@@ -1,11 +1,17 @@
 (function () {
     const roomNo = document.body.dataset.room || 'public';
+    const roomType = document.body.dataset.roomType || 'public';
     const token = document.body.dataset.roomToken || '';
     const roomsPanel = document.getElementById('rooms-panel');
     const toggleRooms = document.getElementById('toggle-rooms');
     const roomsList = document.getElementById('rooms-list');
     const createDialog = document.getElementById('create-room-dialog');
     const joinDialog = document.getElementById('join-room-dialog');
+    const startDmDialog = document.getElementById('start-dm-dialog');
+    const dmUserSearch = document.getElementById('dm-user-search');
+    const dmUserList = document.getElementById('dm-user-list');
+    const dmPeerStatus = document.getElementById('dm-peer-status');
+    const dmHeaderAvatar = document.querySelector('.dm-header-avatar');
     const infoDialog = document.getElementById('room-info-dialog');
     const editDialog = document.getElementById('edit-room-dialog');
     const roomTitle = document.getElementById('room-title');
@@ -26,7 +32,15 @@
     function readMeta(root) {
         const meta = root && root.querySelector('.rooms-meta');
         if (!meta || meta.dataset.roomNo !== roomNo) return null;
+        if (meta.dataset.roomType === 'dm') {
+            return {
+                type: 'dm',
+                name: meta.dataset.roomName || '',
+                peerOnline: meta.dataset.peerOnline === 'true'
+            };
+        }
         return {
+            type: 'room',
             name: meta.dataset.roomName || '',
             description: meta.dataset.roomDesc || '',
             announcement: meta.dataset.roomAnnouncement || ''
@@ -34,6 +48,7 @@
     }
 
     let currentMeta = readMeta(roomsList) || {
+        type: roomType,
         name: roomTitle ? roomTitle.textContent : '',
         description: '',
         announcement: ''
@@ -44,6 +59,15 @@
         currentMeta = meta;
         if (roomTitle) roomTitle.textContent = meta.name;
         document.title = meta.name + ' · 在线交流系统';
+        if (meta.type === 'dm') {
+            if (dmPeerStatus) {
+                dmPeerStatus.textContent = meta.peerOnline ? '在线' : '离线';
+                dmPeerStatus.classList.toggle('online', meta.peerOnline);
+                dmPeerStatus.classList.toggle('offline', !meta.peerOnline);
+            }
+            if (dmHeaderAvatar) dmHeaderAvatar.classList.toggle('is-online', meta.peerOnline);
+            return;
+        }
         const dissolveTarget = document.getElementById('dissolve-room');
         if (dissolveTarget) dissolveTarget.dataset.name = meta.name;
         const leaveTarget = document.getElementById('leave-room');
@@ -85,6 +109,62 @@
     if (openCreate) openCreate.addEventListener('click', () => openDialog(createDialog, '#create-room-name'));
     const openJoin = document.getElementById('open-join-room');
     if (openJoin) openJoin.addEventListener('click', () => openDialog(joinDialog, '#join-room-no'));
+
+    function filterDmUsers() {
+        if (!dmUserList || !dmUserSearch) return;
+        const keyword = dmUserSearch.value.trim().toLowerCase();
+        const items = dmUserList.querySelectorAll('.dm-picker-item');
+        let visible = 0;
+        items.forEach(item => {
+            const matched = !keyword || (item.dataset.search || '').includes(keyword);
+            item.hidden = !matched;
+            if (matched) visible++;
+        });
+        let empty = dmUserList.querySelector('.dm-filter-empty');
+        if (items.length && visible === 0) {
+            if (!empty) {
+                empty = document.createElement('p');
+                empty.className = 'dm-picker-empty dm-filter-empty';
+                empty.textContent = '未找到匹配的成员';
+                dmUserList.appendChild(empty);
+            }
+            empty.hidden = false;
+        } else if (empty) {
+            empty.hidden = true;
+        }
+    }
+
+    async function loadDmUsers() {
+        if (!dmUserList) return;
+        const loading = document.createElement('p');
+        loading.className = 'dm-picker-empty';
+        loading.textContent = '正在加载成员列表…';
+        dmUserList.replaceChildren(loading);
+        try {
+            const response = await fetch('msgs.jsp?view=dmUsers');
+            if (response.status === 401 || response.redirected) {
+                window.location.replace('loginForm.jsp');
+                return;
+            }
+            if (!response.ok) throw new Error();
+            const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+            dmUserList.replaceChildren(...doc.body.children);
+            filterDmUsers();
+        } catch (error) {
+            loading.textContent = '成员列表加载失败，请关闭重试。';
+        }
+    }
+
+    const openStartDm = document.getElementById('open-start-dm');
+    if (openStartDm && startDmDialog) {
+        openStartDm.addEventListener('click', () => {
+            if (dmUserSearch) dmUserSearch.value = '';
+            startDmDialog.showModal();
+            if (dmUserSearch) dmUserSearch.focus();
+            loadDmUsers();
+        });
+    }
+    if (dmUserSearch) dmUserSearch.addEventListener('input', filterDmUsers);
 
     function openInfoDialog() {
         if (!infoDialog || !infoDialog.showModal) return;
@@ -322,6 +402,19 @@
             if (ok) reloadMembersAndMessages();
         }
     };
+
+    window.startDirectChat = async function (account) {
+        if (!account) return;
+        await postRoomAction({action: 'openDm', account});
+    };
+
+    document.addEventListener('click', function (event) {
+        const dmBtn = event.target.closest('[data-dm-account]');
+        if (!dmBtn) return;
+        event.preventDefault();
+        dmBtn.disabled = true;
+        window.startDirectChat(dmBtn.dataset.dmAccount).finally(() => { dmBtn.disabled = false; });
+    });
 
     window.refreshRooms = refreshRooms;
     window.setInterval(refreshRooms, 10000);

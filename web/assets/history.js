@@ -103,7 +103,8 @@
         const id = row.dataset.id;
         if (button.matches('.reply-action')) {
             const follow = atBottom();
-            window.parent.replyToMessage(id, row.querySelector('.mention-user').dataset.name,
+            const senderLabel = row.querySelector('.mention-user') || row.querySelector('.sender-name');
+            window.parent.replyToMessage(id, senderLabel ? senderLabel.dataset.name : '',
                 row.querySelector('.bubble-text').textContent);
             if (follow) root.scrollTop = root.scrollHeight;
             return;

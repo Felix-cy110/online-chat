@@ -2,6 +2,7 @@ package cn.onlinechat.web;
 
 import cn.onlinechat.dao.RoomDao;
 import cn.onlinechat.model.Customer;
+import cn.onlinechat.model.DmConversation;
 import cn.onlinechat.model.Room;
 import cn.onlinechat.service.AttachmentStore;
 import cn.onlinechat.service.ChatRoom;
@@ -42,6 +43,8 @@ public class RoomServlet extends HttpServlet {
                 request.setAttribute("currentRoomObj", access.room);
             }
             request.setAttribute("currentRoom", currentRoom);
+            request.setAttribute("myDms", chatRoom.listUserDms(viewer.getAccount(), currentRoom));
+            request.setAttribute("onlineAccounts", chatRoom.getOnlineAccounts());
             request.setAttribute("myRooms", chatRoom.listUserRooms(viewer.getAccount()));
             request.setAttribute("pendingCounts", chatRoom.pendingRequestCountsForOwner(viewer.getAccount()));
             request.setAttribute("myApplications", chatRoom.listUserApplications(viewer.getAccount()));
@@ -75,6 +78,17 @@ public class RoomServlet extends HttpServlet {
         String fallbackUrl = roomUrl(contextPath, currentRoom);
 
         try {
+            if ("openDm".equals(action)) {
+                DmConversation dm = chatRoom.openDm(session.getId(), targetAccount);
+                String target = roomUrl(contextPath, dm.dmNo);
+                if (ajax) {
+                    response.setHeader("X-Room-Redirect", target);
+                    response.setStatus(HttpServletResponse.SC_NO_CONTENT);
+                } else {
+                    response.sendRedirect(target);
+                }
+                return;
+            }
             if ("create".equals(action)) {
                 Room created = chatRoom.createRoom(session.getId(), roomNo,
                         request.getParameter("name"), request.getParameter("description"));
