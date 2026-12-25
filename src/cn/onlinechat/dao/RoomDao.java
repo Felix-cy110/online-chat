@@ -543,6 +543,8 @@ public final class RoomDao {
                 if (!msgIds.isEmpty()) {
                     deleteByMsgIds(connection, "DELETE FROM T_MESSAGE_LIKE WHERE MSG_ID = ?", msgIds);
                     deleteByMsgIds(connection, "DELETE FROM T_MESSAGE_REPLY WHERE MSG_ID = ?", msgIds);
+                    deleteByMsgIds(connection, "DELETE FROM T_MESSAGE_RECALL WHERE MSG_ID = ?", msgIds);
+                    deleteByMsgIds(connection, "DELETE FROM T_MESSAGE_DELETE WHERE MSG_ID = ?", msgIds);
                     deleteByMsgIds(connection, "DELETE FROM T_ATTACHMENT WHERE MSG_ID = ?", msgIds);
                     deleteByMsgIds(connection, "DELETE FROM T_ROOM_MESSAGE WHERE MSG_ID = ?", msgIds);
                     deleteByMsgIds(connection, "DELETE FROM T_MESSAGE WHERE MSG_ID = ?", msgIds);
@@ -789,12 +791,14 @@ public final class RoomDao {
     public int countUnread(String roomNo, int lastReadId, String viewerAccount) throws SQLException {
         boolean isPublic = Room.PUBLIC_NO.equals(roomNo);
         String sql = isPublic
-                ? "SELECT COUNT(*) FROM T_MESSAGE m "
-                        + "LEFT JOIN T_ROOM_MESSAGE rm ON m.MSG_ID = rm.MSG_ID "
-                        + "WHERE rm.ROOM_NO IS NULL AND m.MSG_ID > ? AND m.SENDER_ACCOUNT <> ?"
-                : "SELECT COUNT(*) FROM T_ROOM_MESSAGE rm "
-                        + "INNER JOIN T_MESSAGE m ON rm.MSG_ID = m.MSG_ID "
-                        + "WHERE rm.ROOM_NO = ? AND rm.MSG_ID > ? AND m.SENDER_ACCOUNT <> ?";
+                ? "SELECT COUNT(*) FROM (T_MESSAGE m "
+                        + "LEFT JOIN T_ROOM_MESSAGE rm ON m.MSG_ID = rm.MSG_ID) "
+                        + "LEFT JOIN T_MESSAGE_RECALL rec ON m.MSG_ID = rec.MSG_ID "
+                        + "WHERE rm.ROOM_NO IS NULL AND rec.MSG_ID IS NULL AND m.MSG_ID > ? AND m.SENDER_ACCOUNT <> ?"
+                : "SELECT COUNT(*) FROM (T_ROOM_MESSAGE rm "
+                        + "INNER JOIN T_MESSAGE m ON rm.MSG_ID = m.MSG_ID) "
+                        + "LEFT JOIN T_MESSAGE_RECALL rec ON m.MSG_ID = rec.MSG_ID "
+                        + "WHERE rm.ROOM_NO = ? AND rec.MSG_ID IS NULL AND rm.MSG_ID > ? AND m.SENDER_ACCOUNT <> ?";
         try (Connection connection = DriverManager.getConnection(jdbcUrl);
              PreparedStatement query = connection.prepareStatement(sql)) {
             int idx = 1;

@@ -51,11 +51,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><%= escape(currentRoomObj.name) %> · 在线交流系统</title>
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=dm2">
-    <script defer src="${pageContext.request.contextPath}/assets/profile.js?v=dm2"></script>
-    <script defer src="${pageContext.request.contextPath}/assets/mentions.js?v=dm2"></script>
-    <script defer src="${pageContext.request.contextPath}/assets/attachments.js?v=dm2"></script>
-    <script defer src="${pageContext.request.contextPath}/assets/rooms.js?v=dm2"></script>
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=msg1">
+    <script defer src="${pageContext.request.contextPath}/assets/profile.js?v=msg1"></script>
+    <script defer src="${pageContext.request.contextPath}/assets/mentions.js?v=msg1"></script>
+    <script defer src="${pageContext.request.contextPath}/assets/attachments.js?v=msg1"></script>
+    <script defer src="${pageContext.request.contextPath}/assets/rooms.js?v=msg1"></script>
 </head>
 <body class="chat-page" data-room="<%= escape(roomNo) %>" data-room-type="<%= isDm ? "dm" : isCustomRoom ? "room" : "public" %>" data-room-token="<%= escape(roomToken) %>">
 <%@ include file="/WEB-INF/notice.jspf" %>
@@ -261,6 +261,11 @@
         preview.querySelector('span').textContent = id ? '回复 ' + name + '：' + text : '';
         preview.hidden = !id;
         composer.elements.msg.focus();
+    };
+    window.clearReplyIfMatches = function (id) {
+        if (String(composer.elements.replyTo.value) === String(id)) {
+            window.replyToMessage('');
+        }
     };
     preview.querySelector('button').addEventListener('click', () => window.replyToMessage(''));
     composer.elements.msg.addEventListener('keydown', function (event) {

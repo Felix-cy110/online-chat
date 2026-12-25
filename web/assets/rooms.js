@@ -445,6 +445,7 @@
         window.startDirectChat(dmBtn.dataset.dmAccount).finally(() => { dmBtn.disabled = false; });
     });
 
+    window.openConfirm = openConfirm;
     window.refreshRooms = refreshRooms;
     window.setInterval(refreshRooms, 10000);
 })();

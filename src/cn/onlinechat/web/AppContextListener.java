@@ -87,6 +87,12 @@ public class AppContextListener implements ServletContextListener {
                 createIfMissing(connection, "T_ROOM_READ", "CREATE TABLE T_ROOM_READ (ROOM_NO TEXT(16) NOT NULL, "
                         + "ACCOUNT TEXT(40) NOT NULL, LAST_READ_ID LONG NOT NULL, "
                         + "CONSTRAINT PK_T_ROOM_READ PRIMARY KEY (ROOM_NO, ACCOUNT))");
+                createIfMissing(connection, "T_MESSAGE_RECALL", "CREATE TABLE T_MESSAGE_RECALL (MSG_ID LONG NOT NULL, "
+                        + "RECALLED_BY TEXT(40) NOT NULL, RECALLED_AT DATETIME NOT NULL, "
+                        + "CONSTRAINT PK_T_MESSAGE_RECALL PRIMARY KEY (MSG_ID))");
+                createIfMissing(connection, "T_MESSAGE_DELETE", "CREATE TABLE T_MESSAGE_DELETE (MSG_ID LONG NOT NULL, "
+                        + "ACCOUNT TEXT(40) NOT NULL, DELETED_AT DATETIME NOT NULL, "
+                        + "CONSTRAINT PK_T_MESSAGE_DELETE PRIMARY KEY (MSG_ID, ACCOUNT))");
                 insertDemoUserIfMissing(connection, "0001", "123456", "李方");
                 insertDemoUserIfMissing(connection, "0002", "123456", "王伟");
                 insertDemoUserIfMissing(connection, "chenyang", "123456", "陈阳");

@@ -9,18 +9,24 @@ public class ChatMessage {
     private final Instant sentAt;
     private final Quote quote;
     private final Attachment attachment;
+    private final boolean recalled;
 
     public ChatMessage(int id, Customer sender, String text, Instant sentAt) {
-        this(id, sender, text, sentAt, null, null);
+        this(id, sender, text, sentAt, null, null, false);
     }
 
     public ChatMessage(int id, Customer sender, String text, Instant sentAt, Quote quote, Attachment attachment) {
+        this(id, sender, text, sentAt, quote, attachment, false);
+    }
+
+    public ChatMessage(int id, Customer sender, String text, Instant sentAt, Quote quote, Attachment attachment, boolean recalled) {
         this.id = id;
         this.sender = sender;
         this.text = text;
         this.sentAt = sentAt;
         this.quote = quote;
         this.attachment = attachment;
+        this.recalled = recalled;
     }
 
     public int getId() { return id; }
@@ -30,16 +36,23 @@ public class ChatMessage {
     public boolean isSystem() { return sender == null; }
     public Quote getQuote() { return quote; }
     public Attachment getAttachment() { return attachment; }
+    public boolean isRecalled() { return recalled; }
 
     public static final class Quote {
         public final int id;
         public final String name;
         public final String text;
+        public final boolean recalled;
 
         public Quote(int id, String name, String text) {
+            this(id, name, text, false);
+        }
+
+        public Quote(int id, String name, String text, boolean recalled) {
             this.id = id;
             this.name = name;
             this.text = text;
+            this.recalled = recalled;
         }
     }
 }

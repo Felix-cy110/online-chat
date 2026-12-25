@@ -3,6 +3,7 @@ package cn.onlinechat.web;
 import cn.onlinechat.model.ChatMessage;
 import cn.onlinechat.model.Customer;
 import cn.onlinechat.model.Room;
+import cn.onlinechat.service.AttachmentStore;
 import cn.onlinechat.service.ChatRoom;
 
 import javax.servlet.ServletException;
@@ -38,10 +39,45 @@ public class ChatServlet extends HttpServlet {
                 response.setHeader("X-Room-Redirect", homeUrl);
                 response.sendError(denied.access.httpStatus);
             } catch (IllegalArgumentException invalid) {
-                response.sendError(HttpServletResponse.SC_BAD_REQUEST);
+                sendTextError(response, HttpServletResponse.SC_BAD_REQUEST, invalid.getMessage());
             } catch (SQLException failure) {
                 getServletContext().log("点赞保存失败", failure);
                 response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            }
+            return;
+        }
+        if ("recall".equals(action)) {
+            AttachmentStore store = (AttachmentStore) getServletContext().getAttribute(AppContextListener.ATTACHMENT_STORE);
+            try {
+                room.recallMessage(sessionId, roomNo, Integer.parseInt(request.getParameter("id")), store);
+                response.setStatus(HttpServletResponse.SC_NO_CONTENT);
+            } catch (ChatRoom.RoomAccessException denied) {
+                session.setAttribute("roomNotice", denied.access.message);
+                response.setHeader("X-Room-Redirect", homeUrl);
+                sendTextError(response, denied.access.httpStatus, denied.access.message);
+            } catch (SecurityException forbidden) {
+                sendTextError(response, HttpServletResponse.SC_FORBIDDEN, forbidden.getMessage());
+            } catch (IllegalArgumentException invalid) {
+                sendTextError(response, HttpServletResponse.SC_BAD_REQUEST, invalid.getMessage());
+            } catch (SQLException failure) {
+                getServletContext().log("撤回消息失败", failure);
+                sendTextError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "撤回失败，请稍后重试。");
+            }
+            return;
+        }
+        if ("delete".equals(action)) {
+            try {
+                room.deleteMessageForViewer(sessionId, roomNo, Integer.parseInt(request.getParameter("id")));
+                response.setStatus(HttpServletResponse.SC_NO_CONTENT);
+            } catch (ChatRoom.RoomAccessException denied) {
+                session.setAttribute("roomNotice", denied.access.message);
+                response.setHeader("X-Room-Redirect", homeUrl);
+                sendTextError(response, denied.access.httpStatus, denied.access.message);
+            } catch (IllegalArgumentException invalid) {
+                sendTextError(response, HttpServletResponse.SC_BAD_REQUEST, invalid.getMessage());
+            } catch (SQLException failure) {
+                getServletContext().log("删除消息失败", failure);
+                sendTextError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "删除失败，请稍后重试。");
             }
             return;
         }
@@ -88,5 +124,11 @@ public class ChatServlet extends HttpServlet {
         response.sendRedirect(Room.PUBLIC_NO.equals(roomNo)
                 ? homeUrl
                 : homeUrl + "?room=" + URLEncoder.encode(roomNo, "UTF-8"));
+    }
+
+    private void sendTextError(HttpServletResponse response, int status, String message) throws IOException {
+        response.setStatus(status);
+        response.setContentType("text/plain;charset=UTF-8");
+        response.getWriter().write(message == null ? "" : message);
     }
 }

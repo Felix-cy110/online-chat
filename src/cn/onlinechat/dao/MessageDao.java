@@ -12,6 +12,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,6 +32,16 @@ public final class MessageDao {
         public RoomAttachment(Attachment attachment, String roomNo) {
             this.attachment = attachment;
             this.roomNo = roomNo;
+        }
+    }
+
+    public static final class RecallResult {
+        public final boolean changed;
+        public final Attachment removedAttachment;
+
+        public RecallResult(boolean changed, Attachment removedAttachment) {
+            this.changed = changed;
+            this.removedAttachment = removedAttachment;
         }
     }
 
@@ -134,18 +145,22 @@ public final class MessageDao {
         }
     }
 
-    public ChatMessage.Quote quote(String roomNo, int id) throws SQLException {
+    public ChatMessage.Quote quote(String roomNo, String viewerAccount, int id) throws SQLException {
         boolean isPublic = Room.PUBLIC_NO.equals(roomNo);
-        String sql = "SELECT m.SENDER_NAME, m.MSG_BODY "
-                + "FROM T_MESSAGE m LEFT JOIN T_ROOM_MESSAGE rm ON m.MSG_ID = rm.MSG_ID "
+        String sql = "SELECT m.SENDER_NAME, m.MSG_BODY, rec.MSG_ID AS RECALLED_ID, del.MSG_ID AS DELETED_ID "
+                + "FROM ((T_MESSAGE m LEFT JOIN T_ROOM_MESSAGE rm ON m.MSG_ID = rm.MSG_ID) "
+                + "LEFT JOIN T_MESSAGE_RECALL rec ON m.MSG_ID = rec.MSG_ID) "
+                + "LEFT JOIN T_MESSAGE_DELETE del ON m.MSG_ID = del.MSG_ID AND del.ACCOUNT = ? "
                 + "WHERE m.MSG_ID = ? AND " + (isPublic ? "rm.ROOM_NO IS NULL" : "rm.ROOM_NO = ?");
         try (Connection connection = DriverManager.getConnection(jdbcUrl);
              PreparedStatement query = connection.prepareStatement(sql)) {
-            query.setInt(1, id);
-            if (!isPublic) query.setString(2, roomNo);
+            query.setString(1, viewerAccount);
+            query.setInt(2, id);
+            if (!isPublic) query.setString(3, roomNo);
             try (ResultSet rows = query.executeQuery()) {
-                if (!rows.next()) throw new IllegalArgumentException("原消息不存在");
-                return new ChatMessage.Quote(id, rows.getString(1), rows.getString(2));
+                if (!rows.next() || rows.getInt("DELETED_ID") != 0) throw new IllegalArgumentException("原消息不存在");
+                if (rows.getInt("RECALLED_ID") != 0) throw new IllegalArgumentException("该消息已撤回，无法回复。");
+                return new ChatMessage.Quote(id, rows.getString("SENDER_NAME"), rows.getString("MSG_BODY"), false);
             }
         }
     }
@@ -153,8 +168,9 @@ public final class MessageDao {
     // 同一个账号对每条消息只有一个状态，重复提交不反转状态。
     public boolean setLike(String roomNo, int id, Customer customer, boolean liked) throws SQLException {
         boolean isPublic = Room.PUBLIC_NO.equals(roomNo);
-        String sqlSelect = "SELECT l.ACCOUNT "
-                + "FROM (T_MESSAGE m LEFT JOIN T_ROOM_MESSAGE rm ON m.MSG_ID = rm.MSG_ID) "
+        String sqlSelect = "SELECT l.ACCOUNT, rec.MSG_ID AS RECALLED_ID "
+                + "FROM ((T_MESSAGE m LEFT JOIN T_ROOM_MESSAGE rm ON m.MSG_ID = rm.MSG_ID) "
+                + "LEFT JOIN T_MESSAGE_RECALL rec ON m.MSG_ID = rec.MSG_ID) "
                 + "LEFT JOIN T_MESSAGE_LIKE l ON m.MSG_ID = l.MSG_ID AND l.ACCOUNT = ? "
                 + "WHERE m.MSG_ID = ? AND " + (isPublic ? "rm.ROOM_NO IS NULL" : "rm.ROOM_NO = ?");
         try (Connection connection = DriverManager.getConnection(jdbcUrl);
@@ -164,6 +180,7 @@ public final class MessageDao {
             if (!isPublic) query.setString(3, roomNo);
             try (ResultSet rows = query.executeQuery()) {
                 if (!rows.next()) throw new IllegalArgumentException("原消息不存在");
+                if (rows.getInt("RECALLED_ID") != 0) throw new IllegalArgumentException("该消息已撤回，无法点赞。");
                 if ((rows.getString(1) != null) == liked) return false;
             }
             String sql = liked ? "INSERT INTO T_MESSAGE_LIKE (MSG_ID, ACCOUNT, CNAME) VALUES (?, ?, ?)"
@@ -175,6 +192,127 @@ public final class MessageDao {
                 return update.executeUpdate() == 1;
             }
         }
+    }
+
+    public synchronized RecallResult recall(String roomNo, int msgId, String actorAccount) throws SQLException {
+        boolean isPublic = Room.PUBLIC_NO.equals(roomNo);
+        String sqlCheck = "SELECT m.SENDER_ACCOUNT, rec.MSG_ID AS RECALLED_ID, "
+                + "a.STORAGE_KEY, a.FILE_NAME, a.FILE_BYTES, a.MEDIA_TYPE "
+                + "FROM ((T_MESSAGE m LEFT JOIN T_ROOM_MESSAGE rm ON m.MSG_ID = rm.MSG_ID) "
+                + "LEFT JOIN T_MESSAGE_RECALL rec ON m.MSG_ID = rec.MSG_ID) "
+                + "LEFT JOIN T_ATTACHMENT a ON m.MSG_ID = a.MSG_ID "
+                + "WHERE m.MSG_ID = ? AND " + (isPublic ? "rm.ROOM_NO IS NULL" : "rm.ROOM_NO = ?");
+        try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
+            connection.setAutoCommit(false);
+            try {
+                Attachment attachment;
+                try (PreparedStatement query = connection.prepareStatement(sqlCheck)) {
+                    query.setInt(1, msgId);
+                    if (!isPublic) query.setString(2, roomNo);
+                    try (ResultSet rows = query.executeQuery()) {
+                        if (!rows.next()) {
+                            connection.rollback();
+                            throw new IllegalArgumentException("消息不存在。");
+                        }
+                        if (!actorAccount.equals(rows.getString("SENDER_ACCOUNT"))) {
+                            connection.rollback();
+                            throw new SecurityException("只能撤回自己发送的消息。");
+                        }
+                        if (rows.getInt("RECALLED_ID") != 0) {
+                            connection.rollback();
+                            return new RecallResult(false, null);
+                        }
+                        attachment = readAttachment(rows);
+                    }
+                }
+                try (PreparedStatement insertRecall = connection.prepareStatement(
+                        "INSERT INTO T_MESSAGE_RECALL (MSG_ID, RECALLED_BY, RECALLED_AT) VALUES (?, ?, ?)")) {
+                    insertRecall.setInt(1, msgId);
+                    insertRecall.setString(2, actorAccount);
+                    insertRecall.setTimestamp(3, Timestamp.from(Instant.now()));
+                    if (insertRecall.executeUpdate() != 1) throw new SQLException("撤回记录未写入 Access");
+                }
+                try (PreparedStatement clearBody = connection.prepareStatement(
+                        "UPDATE T_MESSAGE SET MSG_BODY = '' WHERE MSG_ID = ?")) {
+                    clearBody.setInt(1, msgId);
+                    clearBody.executeUpdate();
+                }
+                try (PreparedStatement deleteLikes = connection.prepareStatement(
+                        "DELETE FROM T_MESSAGE_LIKE WHERE MSG_ID = ?")) {
+                    deleteLikes.setInt(1, msgId);
+                    deleteLikes.executeUpdate();
+                }
+                if (attachment != null) {
+                    try (PreparedStatement deleteAttachment = connection.prepareStatement(
+                            "DELETE FROM T_ATTACHMENT WHERE MSG_ID = ?")) {
+                        deleteAttachment.setInt(1, msgId);
+                        deleteAttachment.executeUpdate();
+                    }
+                }
+                connection.commit();
+                return new RecallResult(true, attachment);
+            } catch (SQLException | RuntimeException failure) {
+                connection.rollback();
+                throw failure;
+            }
+        }
+    }
+
+    public synchronized boolean deleteForUser(String roomNo, int msgId, String account) throws SQLException {
+        boolean isPublic = Room.PUBLIC_NO.equals(roomNo);
+        String sqlCheck = "SELECT m.MSG_ID, del.MSG_ID AS DELETED_ID "
+                + "FROM (T_MESSAGE m LEFT JOIN T_ROOM_MESSAGE rm ON m.MSG_ID = rm.MSG_ID) "
+                + "LEFT JOIN T_MESSAGE_DELETE del ON m.MSG_ID = del.MSG_ID AND del.ACCOUNT = ? "
+                + "WHERE m.MSG_ID = ? AND " + (isPublic ? "rm.ROOM_NO IS NULL" : "rm.ROOM_NO = ?");
+        try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
+            try (PreparedStatement query = connection.prepareStatement(sqlCheck)) {
+                query.setString(1, account);
+                query.setInt(2, msgId);
+                if (!isPublic) query.setString(3, roomNo);
+                try (ResultSet rows = query.executeQuery()) {
+                    if (!rows.next()) throw new IllegalArgumentException("消息不存在。");
+                    if (rows.getInt("DELETED_ID") != 0) return false;
+                }
+            }
+            try (PreparedStatement insert = connection.prepareStatement(
+                    "INSERT INTO T_MESSAGE_DELETE (MSG_ID, ACCOUNT, DELETED_AT) VALUES (?, ?, ?)")) {
+                insert.setInt(1, msgId);
+                insert.setString(2, account);
+                insert.setTimestamp(3, Timestamp.from(Instant.now()));
+                return insert.executeUpdate() == 1;
+            }
+        }
+    }
+
+    public Map<Integer, Customer> recalls(String roomNo, int first, int last) throws SQLException {
+        boolean isPublic = Room.PUBLIC_NO.equals(roomNo);
+        String sql = isPublic
+                ? "SELECT rec.MSG_ID, m.SENDER_ACCOUNT, c.CNAME, m.SENDER_NAME "
+                        + "FROM ((T_MESSAGE_RECALL rec INNER JOIN T_MESSAGE m ON rec.MSG_ID = m.MSG_ID) "
+                        + "LEFT JOIN T_CUSTOMER c ON m.SENDER_ACCOUNT = c.ACCOUNT) "
+                        + "LEFT JOIN T_ROOM_MESSAGE rm ON rec.MSG_ID = rm.MSG_ID "
+                        + "WHERE rm.ROOM_NO IS NULL AND rec.MSG_ID BETWEEN ? AND ? ORDER BY rec.MSG_ID"
+                : "SELECT rec.MSG_ID, m.SENDER_ACCOUNT, c.CNAME, m.SENDER_NAME "
+                        + "FROM ((T_MESSAGE_RECALL rec INNER JOIN T_ROOM_MESSAGE rm ON rec.MSG_ID = rm.MSG_ID) "
+                        + "INNER JOIN T_MESSAGE m ON rec.MSG_ID = m.MSG_ID) "
+                        + "LEFT JOIN T_CUSTOMER c ON m.SENDER_ACCOUNT = c.ACCOUNT "
+                        + "WHERE rm.ROOM_NO = ? AND rec.MSG_ID BETWEEN ? AND ? ORDER BY rec.MSG_ID";
+        Map<Integer, Customer> result = new LinkedHashMap<>();
+        try (Connection connection = DriverManager.getConnection(jdbcUrl);
+             PreparedStatement query = connection.prepareStatement(sql)) {
+            int idx = 1;
+            if (!isPublic) query.setString(idx++, roomNo);
+            query.setInt(idx++, first);
+            query.setInt(idx, last);
+            try (ResultSet rows = query.executeQuery()) {
+                while (rows.next()) {
+                    String currentName = rows.getString("CNAME");
+                    result.put(rows.getInt("MSG_ID"), new Customer(rows.getString("SENDER_ACCOUNT"),
+                            currentName == null ? rows.getString("SENDER_NAME") : currentName));
+                }
+            }
+        }
+        return result;
     }
 
     public Map<Integer, List<Customer>> likes(String roomNo, int first, int last) throws SQLException {
@@ -206,23 +344,28 @@ public final class MessageDao {
     }
 
     // 多读一条来判断是否还有下一页，游标严格排除上一页的边界。
-    public List<ChatMessage> read(String roomNo, Integer cursor, boolean forward, int pageSize) throws SQLException {
+    public List<ChatMessage> read(String roomNo, String viewerAccount, Integer cursor, boolean forward, int pageSize) throws SQLException {
         boolean isPublic = Room.PUBLIC_NO.equals(roomNo);
         String sql = "SELECT TOP " + (pageSize + 1) + " m.MSG_ID, m.SENDER_ACCOUNT, m.SENDER_NAME, c.CNAME, m.MSG_BODY, m.SENT_AT,"
-                + " r.ORIGINAL_ID, o.SENDER_NAME AS QUOTED_NAME, o.MSG_BODY AS QUOTED_BODY"
-                + ", a.STORAGE_KEY, a.FILE_NAME, a.FILE_BYTES, a.MEDIA_TYPE"
-                + " FROM ((((T_MESSAGE m LEFT JOIN T_MESSAGE_REPLY r ON m.MSG_ID = r.MSG_ID)"
+                + " r.ORIGINAL_ID, o.SENDER_NAME AS QUOTED_NAME, o.MSG_BODY AS QUOTED_BODY,"
+                + " rec.MSG_ID AS RECALLED_ID, orec.MSG_ID AS QUOTED_RECALLED_ID,"
+                + " a.STORAGE_KEY, a.FILE_NAME, a.FILE_BYTES, a.MEDIA_TYPE"
+                + " FROM (((((((T_MESSAGE m LEFT JOIN T_MESSAGE_REPLY r ON m.MSG_ID = r.MSG_ID)"
                 + " LEFT JOIN T_MESSAGE o ON r.ORIGINAL_ID = o.MSG_ID)"
+                + " LEFT JOIN T_MESSAGE_RECALL orec ON r.ORIGINAL_ID = orec.MSG_ID)"
+                + " LEFT JOIN T_MESSAGE_RECALL rec ON m.MSG_ID = rec.MSG_ID)"
                 + " LEFT JOIN T_ATTACHMENT a ON m.MSG_ID = a.MSG_ID)"
                 + " LEFT JOIN T_CUSTOMER c ON m.SENDER_ACCOUNT = c.ACCOUNT)"
-                + " LEFT JOIN T_ROOM_MESSAGE rm ON m.MSG_ID = rm.MSG_ID"
-                + " WHERE " + (isPublic ? "rm.ROOM_NO IS NULL" : "rm.ROOM_NO = ?")
+                + " LEFT JOIN T_ROOM_MESSAGE rm ON m.MSG_ID = rm.MSG_ID)"
+                + " LEFT JOIN T_MESSAGE_DELETE del ON m.MSG_ID = del.MSG_ID AND del.ACCOUNT = ?"
+                + " WHERE del.MSG_ID IS NULL AND " + (isPublic ? "rm.ROOM_NO IS NULL" : "rm.ROOM_NO = ?")
                 + (cursor == null ? "" : forward ? " AND m.MSG_ID > ?" : " AND m.MSG_ID < ?")
                 + (forward ? " ORDER BY m.MSG_ID ASC" : " ORDER BY m.MSG_ID DESC");
         List<ChatMessage> messages = new ArrayList<>();
         try (Connection connection = DriverManager.getConnection(jdbcUrl);
              PreparedStatement query = connection.prepareStatement(sql)) {
             int idx = 1;
+            query.setString(idx++, viewerAccount);
             if (!isPublic) query.setString(idx++, roomNo);
             if (cursor != null) query.setInt(idx, cursor);
             try (ResultSet rows = query.executeQuery()) {
@@ -231,10 +374,12 @@ public final class MessageDao {
                     Customer sender = new Customer(rows.getString("SENDER_ACCOUNT"),
                             currentName == null ? rows.getString("SENDER_NAME") : currentName);
                     int original = rows.getInt("ORIGINAL_ID");
+                    boolean recalled = rows.getInt("RECALLED_ID") != 0;
+                    boolean quotedRecalled = rows.getInt("QUOTED_RECALLED_ID") != 0;
                     ChatMessage.Quote quote = original == 0 ? null : new ChatMessage.Quote(
-                            original, rows.getString("QUOTED_NAME"), rows.getString("QUOTED_BODY"));
+                            original, rows.getString("QUOTED_NAME"), rows.getString("QUOTED_BODY"), quotedRecalled);
                     messages.add(new ChatMessage(rows.getInt("MSG_ID"), sender, rows.getString("MSG_BODY"),
-                            rows.getTimestamp("SENT_AT").toInstant(), quote, readAttachment(rows)));
+                            rows.getTimestamp("SENT_AT").toInstant(), quote, readAttachment(rows), recalled));
                 }
             }
         }

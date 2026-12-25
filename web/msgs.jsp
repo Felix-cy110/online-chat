@@ -105,6 +105,13 @@
     %>
     <span data-id="<%= entry.getKey() %>" data-liked="<%= liked %>"><%= escape(names.toString()) %></span>
     <% } %>
+    <% for (Map.Entry<Integer, Customer> entry : room.recalls(roomNo, first, last).entrySet()) {
+        Customer recalledSender = entry.getValue();
+        boolean mine = viewer.getAccount().equals(recalledSender.getAccount());
+        String recalledText = mine ? "你撤回了一条消息" : recalledSender.getName() + " 撤回了一条消息";
+    %>
+    <span class="recalled-sync" data-id="<%= entry.getKey() %>" data-text="<%= escape(recalledText) %>"></span>
+    <% } %>
 </section>
 <%      return;
     }
@@ -115,7 +122,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=dm2">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=msg1">
     <title>聊天信息</title>
 </head>
 <body class="frame-page <%= usersView ? "members-view" : "messages-view" %>">
@@ -251,6 +258,15 @@
         if (message.isSystem()) {
     %>
     <article class="system-message" data-id="<%= message.getId() %>" data-day="<%= day %>" title="<%= time %>"><%= escape(message.getText()) %></article>
+    <%  } else if (message.isRecalled()) {
+        Customer sender = message.getSender();
+        boolean mine = viewer.getAccount().equals(sender.getAccount());
+        String recalledText = mine ? "你撤回了一条消息" : sender.getName() + " 撤回了一条消息";
+    %>
+    <article class="recalled-message" data-id="<%= message.getId() %>" data-day="<%= day %>" title="<%= time %>">
+        <span><%= escape(recalledText) %></span>
+        <button type="button" class="recalled-delete delete-action" title="删除（仅自己不可见）" aria-label="删除">删除</button>
+    </article>
     <%  } else {
         Customer sender = message.getSender();
         boolean mine = viewer.getAccount().equals(sender.getAccount());
@@ -258,6 +274,7 @@
         cn.onlinechat.model.Attachment file = message.getAttachment();
         String body = message.getText();
         if (file != null && body.startsWith(file.label())) body = body.substring(file.label().length()).trim();
+        String copyText = body.isEmpty() && file != null ? file.name : body;
         String text = mention.matcher(escape(body)).replaceAll("<mark>$0</mark>");
     %>
     <article class="message-row<%= mine ? " mine" : "" %>" data-id="<%= message.getId() %>" data-day="<%= day %>"
@@ -273,9 +290,13 @@
         </div>
         <div class="bubble">
             <% ChatMessage.Quote quote = message.getQuote();
-               if (quote != null) { %>
-            <div class="quoted-text" title="<%= escape(quote.text) %>"><%= escape(quote.name) %>：<%= escape(quote.text) %></div>
-            <% } %>
+               if (quote != null) {
+                   if (quote.recalled) { %>
+            <div class="quoted-text recalled-quote" data-quote-id="<%= quote.id %>">原消息已撤回</div>
+            <%     } else { %>
+            <div class="quoted-text" data-quote-id="<%= quote.id %>" title="<%= escape(quote.text) %>"><%= escape(quote.name) %>：<%= escape(quote.text) %></div>
+            <%     }
+               } %>
             <% if (file != null) {
                 String url = request.getContextPath() + "/attachment?id=" + message.getId();
                 if (file.isImage()) { %>
@@ -298,6 +319,17 @@
                 <button class="reply-action" type="button" title="回复" aria-label="回复">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M4 4h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-5l-3 3-3-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 6v2.4h2.4V10Zm4.8 0v2.4h2.4V10Zm4.8 0v2.4H18V10Z"/></svg>
                 </button>
+                <button class="copy-action" type="button" title="复制" aria-label="复制" data-copy="<%= escape(copyText) %>">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+                </button>
+                <% if (mine) { %>
+                <button class="recall-action" type="button" title="撤回" aria-label="撤回">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+                </button>
+                <% } %>
+                <button class="delete-action" type="button" title="删除（仅自己不可见）" aria-label="删除">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/><path d="M10 11v6M14 11v6"/></svg>
+                </button>
             </div>
         </div>
     </article>
@@ -305,7 +337,7 @@
 </section>
 <% if (fragment) return; %>
 <button type="button" id="latest" class="history-control" hidden></button>
-<script src="${pageContext.request.contextPath}/assets/history.js?v=dm2"></script>
+<script src="${pageContext.request.contextPath}/assets/history.js?v=msg1"></script>
 <% } %>
 <script>
     document.addEventListener('click', function (event) {

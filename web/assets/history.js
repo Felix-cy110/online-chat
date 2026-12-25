@@ -11,6 +11,7 @@
     let failed = false;
     // 提示消失后仍要从上次收到的游标继续，不能退回上一条发言。
     let cursor = (list.lastElementChild && list.lastElementChild.dataset.id) || list.dataset.latest || '0';
+    let oldestId = list.firstElementChild ? list.firstElementChild.dataset.id : null;
 
     function scheduleNotices(container) {
         for (const notice of container.querySelectorAll('.system-message')) {
@@ -50,7 +51,10 @@
             window.top.location.replace(response.url);
             throw new Error('登录已过期');
         }
-        if (!response.ok) throw new Error('加载失败');
+        if (!response.ok) {
+            const text = (await response.text().catch(() => '')).trim();
+            throw new Error(text || '加载失败');
+        }
         return response;
     }
 
@@ -60,23 +64,68 @@
         return doc.getElementById('messages');
     }
 
-    // 仅在加载了其他消息或点赞状态改变时读取当前范围，空闲轮询无需查询点赞表。
+    function createRecalledElement(id, day, text, title) {
+        const article = document.createElement('article');
+        article.className = 'recalled-message';
+        article.dataset.id = id;
+        article.dataset.day = day || '';
+        if (title) article.title = title;
+        const span = document.createElement('span');
+        span.textContent = text;
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'recalled-delete delete-action';
+        del.title = '删除（仅自己不可见）';
+        del.setAttribute('aria-label', '删除');
+        del.textContent = '删除';
+        article.append(span, del);
+        return article;
+    }
+
+    // 仅在加载了其他消息或点赞/撤回状态改变时读取当前范围，空闲轮询无需查询点赞表。
     let likeVersion;
     let likeRequest = 0;
     async function syncLikes() {
-        const rows = list.querySelectorAll('.message-row');
-        if (!rows.length) return;
+        const articles = list.querySelectorAll('.message-row, .recalled-message');
+        if (!articles.length) return;
         const sequence = ++likeRequest;
         likeVersion = undefined;
-        const response = await request('msgs.jsp?view=likes' + roomParam + '&first=' + rows[0].dataset.id +
-            '&last=' + rows[rows.length - 1].dataset.id);
+        const response = await request('msgs.jsp?view=likes' + roomParam + '&first=' + articles[0].dataset.id +
+            '&last=' + articles[articles.length - 1].dataset.id);
         const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
         if (sequence !== likeRequest) return;
         const likes = doc.getElementById('likes');
-        const byId = new Map(Array.from(likes.children, item => [item.dataset.id, item]));
+        const byId = new Map();
+        const recalledById = new Map();
+        for (const item of likes.children) {
+            if (item.classList.contains('recalled-sync')) {
+                recalledById.set(item.dataset.id, item.dataset.text);
+            } else {
+                byId.set(item.dataset.id, item);
+            }
+        }
         const follow = atBottom();
-        const anchor = !follow && Array.from(rows).find(row => row.getBoundingClientRect().bottom > 0);
+        const anchor = !follow && Array.from(articles).find(row => row.getBoundingClientRect().bottom > 0);
         const top = anchor && anchor.getBoundingClientRect().top;
+        let replaced = false;
+        for (const [id, text] of recalledById) {
+            const target = list.querySelector('.message-row[data-id="' + id + '"]');
+            if (target) {
+                const timeEl = target.querySelector('.sender time');
+                target.replaceWith(createRecalledElement(id, target.dataset.day, text, timeEl ? timeEl.textContent : ''));
+                replaced = true;
+                if (window.parent.clearReplyIfMatches) window.parent.clearReplyIfMatches(id);
+            }
+            for (const q of list.querySelectorAll('.quoted-text[data-quote-id="' + id + '"]')) {
+                if (!q.classList.contains('recalled-quote')) {
+                    q.classList.add('recalled-quote');
+                    q.removeAttribute('title');
+                    q.textContent = '原消息已撤回';
+                }
+            }
+        }
+        if (replaced) groupMessages();
+        const rows = list.querySelectorAll('.message-row');
         for (const row of rows) {
             const item = byId.get(row.dataset.id);
             const liked = !!item && item.dataset.liked === 'true';
@@ -93,14 +142,104 @@
         }
         likeVersion = likes.dataset.version;
         if (follow) root.scrollTop = root.scrollHeight;
-        else if (anchor) root.scrollTop += anchor.getBoundingClientRect().top - top;
+        else if (anchor && anchor.isConnected) root.scrollTop += anchor.getBoundingClientRect().top - top;
+    }
+
+    async function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            try {
+                await navigator.clipboard.writeText(text);
+                return;
+            } catch (ignored) {
+                // 回退到 textarea 复制方式。
+            }
+        }
+        const temp = document.createElement('textarea');
+        temp.value = text;
+        temp.style.position = 'fixed';
+        temp.style.opacity = '0';
+        document.body.appendChild(temp);
+        temp.select();
+        const ok = document.execCommand('copy');
+        temp.remove();
+        if (!ok) throw new Error('复制失败');
+    }
+
+    function confirmAction(opts) {
+        if (window.parent.openConfirm) window.parent.openConfirm(opts);
+        else if (window.confirm(opts.message)) opts.onConfirm();
     }
 
     list.addEventListener('click', async function (event) {
-        const button = event.target.closest('.like-action, .like-chip, .reply-action');
+        const button = event.target.closest('.like-action, .like-chip, .reply-action, .copy-action, .recall-action, .delete-action');
         if (!button) return;
-        const row = button.closest('.message-row');
+        const row = button.closest('.message-row, .recalled-message');
+        if (!row) return;
         const id = row.dataset.id;
+        if (button.matches('.copy-action')) {
+            try {
+                await copyText(button.dataset.copy || '');
+                button.classList.add('copied');
+                button.title = '已复制';
+                button.setAttribute('aria-label', '已复制');
+                window.setTimeout(function () {
+                    button.classList.remove('copied');
+                    button.title = '复制';
+                    button.setAttribute('aria-label', '复制');
+                }, 1500);
+            } catch (error) {
+                window.parent.showNotice('复制失败，请手动选中文本复制。');
+            }
+            return;
+        }
+        if (button.matches('.recall-action')) {
+            confirmAction({
+                title: '撤回消息',
+                message: '确定要撤回这条消息吗？撤回后所有成员将不再看到原文。',
+                confirmText: '确认撤回',
+                danger: false,
+                onConfirm: async () => {
+                    try {
+                        await request('chatAction', {method: 'POST', body: new URLSearchParams({action: 'recall', room: roomNo, id})});
+                        await syncLikes();
+                        if (window.parent.refreshRooms) window.parent.refreshRooms();
+                    } catch (error) {
+                        window.parent.showNotice(error.message || '撤回失败，请稍后重试。');
+                    }
+                }
+            });
+            return;
+        }
+        if (button.matches('.delete-action')) {
+            confirmAction({
+                title: '删除消息',
+                message: '确定要删除这条消息吗？删除后仅您自己看不见，其他成员不受影响。',
+                confirmText: '确认删除',
+                danger: true,
+                onConfirm: async () => {
+                    try {
+                        await request('chatAction', {method: 'POST', body: new URLSearchParams({action: 'delete', room: roomNo, id})});
+                        const follow = atBottom();
+                        const height = root.scrollHeight;
+                        const above = row.getBoundingClientRect().bottom <= 0;
+                        row.remove();
+                        groupMessages();
+                        if (window.parent.clearReplyIfMatches) window.parent.clearReplyIfMatches(id);
+                        if (!list.querySelector('.message-row, .recalled-message, .system-message') && older.hidden) {
+                            const empty = document.createElement('p');
+                            empty.className = 'empty-state';
+                            empty.textContent = '暂无聊天消息';
+                            list.appendChild(empty);
+                        }
+                        if (follow) root.scrollTop = root.scrollHeight;
+                        else if (above) root.scrollTop -= height - root.scrollHeight;
+                    } catch (error) {
+                        window.parent.showNotice(error.message || '删除失败，请稍后重试。');
+                    }
+                }
+            });
+            return;
+        }
         if (button.matches('.reply-action')) {
             const follow = atBottom();
             const senderLabel = row.querySelector('.mention-user') || row.querySelector('.sender-name');
@@ -117,7 +256,7 @@
             await request('chatAction', {method: 'POST', body: new URLSearchParams({action: 'like', room: roomNo, id, liked})});
             await syncLikes();
         } catch (error) {
-            window.parent.showNotice('未能更新点赞状态，请稍后重试。');
+            window.parent.showNotice(error.message || '未能更新点赞状态，请稍后重试。');
         } finally {
             action.removeAttribute('aria-busy');
         }
@@ -125,19 +264,23 @@
 
     async function loadOlder() {
         if (older.hidden || older.disabled) return;
+        const beforeCursor = oldestId || (list.firstElementChild && list.firstElementChild.dataset.id);
+        if (!beforeCursor) return;
         older.disabled = true;
         older.textContent = '正在加载…';
         const anchor = list.firstElementChild;
         try {
-            const page = await fetchPage('before', anchor.dataset.id);
+            const page = await fetchPage('before', beforeCursor);
+            const firstNew = page.firstElementChild;
+            if (firstNew && firstNew.dataset.id) oldestId = firstNew.dataset.id;
             // 以原来的第一条消息为锚点，保留请求返回时的阅读位置。
-            const content = anchor.querySelector('.bubble') || anchor;
-            const top = content.getBoundingClientRect().top;
+            const content = anchor ? (anchor.querySelector('.bubble') || anchor) : null;
+            const top = content ? content.getBoundingClientRect().top : 0;
             list.prepend(...page.children);
             groupMessages();
             older.hidden = page.dataset.older !== 'true';
             older.textContent = '向上滚动或点击加载更早消息';
-            root.scrollTop += content.getBoundingClientRect().top - top;
+            if (content) root.scrollTop += content.getBoundingClientRect().top - top;
             syncLikes().catch(showRefreshError);
         } catch (error) {
             older.textContent = '历史消息加载失败，点击重试';

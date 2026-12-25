@@ -17,7 +17,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>个人资料 · 在线交流系统</title>
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=dm2">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=msg1">
 </head>
 <body class="profile-page">
 <%@ include file="/WEB-INF/notice.jspf" %>

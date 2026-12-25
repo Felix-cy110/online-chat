@@ -247,7 +247,31 @@ public class ChatRoom {
     public synchronized ChatMessage.Quote quote(String rawRoomNo, String account, int id) throws SQLException {
         String roomNo = normalizeRoomNo(rawRoomNo);
         requireAccess(roomNo, account);
-        return messageDao.quote(roomNo, id);
+        return messageDao.quote(roomNo, account, id);
+    }
+
+    public synchronized void recallMessage(String sessionId, String rawRoomNo, int id, AttachmentStore store) throws SQLException {
+        String roomNo = normalizeRoomNo(rawRoomNo);
+        Customer actor = member(sessionId);
+        requireAccess(roomNo, actor.getAccount());
+        MessageDao.RecallResult result = messageDao.recall(roomNo, id, actor.getAccount());
+        if (result.changed) {
+            state(roomNo).likeVersion++;
+            if (store != null && result.removedAttachment != null) {
+                store.deleteQuietly(result.removedAttachment);
+            }
+        }
+    }
+
+    public synchronized void deleteMessageForViewer(String sessionId, String rawRoomNo, int id) throws SQLException {
+        String roomNo = normalizeRoomNo(rawRoomNo);
+        Customer viewer = member(sessionId);
+        requireAccess(roomNo, viewer.getAccount());
+        messageDao.deleteForUser(roomNo, id, viewer.getAccount());
+    }
+
+    public synchronized Map<Integer, Customer> recalls(String rawRoomNo, int first, int last) throws SQLException {
+        return messageDao.recalls(normalizeRoomNo(rawRoomNo), first, last);
     }
 
     public synchronized void setLike(String sessionId, String rawRoomNo, int id, boolean liked) throws SQLException {
@@ -270,7 +294,7 @@ public class ChatRoom {
         requireAccess(roomNo, account);
         RoomState s = state(roomNo);
         expireNotices(s);
-        MessagePager.Page page = pager.read(roomNo, before, after, s.lastId, s.notices);
+        MessagePager.Page page = pager.read(roomNo, account, before, after, s.lastId, s.notices);
         if (before == null) {
             int readUpTo = page.hasNewer && !page.messages.isEmpty()
                     ? page.messages.get(page.messages.size() - 1).getId()
