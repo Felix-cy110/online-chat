@@ -6,6 +6,14 @@
     const roomsList = document.getElementById('rooms-list');
     const createDialog = document.getElementById('create-room-dialog');
     const joinDialog = document.getElementById('join-room-dialog');
+    const infoDialog = document.getElementById('room-info-dialog');
+    const editDialog = document.getElementById('edit-room-dialog');
+    const roomTitle = document.getElementById('room-title');
+    const roomBanner = document.getElementById('room-banner');
+    const roomBannerText = document.getElementById('room-banner-text');
+    const infoName = document.getElementById('info-room-name');
+    const infoDesc = document.getElementById('info-room-desc');
+    const infoAnnouncement = document.getElementById('info-room-announcement');
     const confirmDialog = document.getElementById('confirm-dialog');
     const confirmTitle = document.getElementById('confirm-title');
     const confirmMessage = document.getElementById('confirm-message');
@@ -14,6 +22,40 @@
     const membersFrame = document.querySelector('#members-panel iframe');
     const messagesFrame = document.querySelector('.conversation-panel');
     let confirmAction = null;
+
+    function readMeta(root) {
+        const meta = root && root.querySelector('.rooms-meta');
+        if (!meta || meta.dataset.roomNo !== roomNo) return null;
+        return {
+            name: meta.dataset.roomName || '',
+            description: meta.dataset.roomDesc || '',
+            announcement: meta.dataset.roomAnnouncement || ''
+        };
+    }
+
+    let currentMeta = readMeta(roomsList) || {
+        name: roomTitle ? roomTitle.textContent : '',
+        description: '',
+        announcement: ''
+    };
+
+    function applyMeta(meta) {
+        if (!meta) return;
+        currentMeta = meta;
+        if (roomTitle) roomTitle.textContent = meta.name;
+        document.title = meta.name + ' · 在线交流系统';
+        const dissolveTarget = document.getElementById('dissolve-room');
+        if (dissolveTarget) dissolveTarget.dataset.name = meta.name;
+        const leaveTarget = document.getElementById('leave-room');
+        if (leaveTarget) leaveTarget.dataset.name = meta.name;
+        if (roomBanner && roomBannerText) {
+            roomBanner.hidden = !meta.announcement;
+            roomBannerText.textContent = meta.announcement;
+        }
+        if (infoName) infoName.textContent = meta.name;
+        if (infoDesc) infoDesc.textContent = meta.description || '暂无房间简介';
+        if (infoAnnouncement) infoAnnouncement.textContent = meta.announcement || '暂无房间公告';
+    }
 
     if (toggleRooms && roomsPanel) {
         toggleRooms.addEventListener('click', function () {
@@ -43,6 +85,42 @@
     if (openCreate) openCreate.addEventListener('click', () => openDialog(createDialog, '#create-room-name'));
     const openJoin = document.getElementById('open-join-room');
     if (openJoin) openJoin.addEventListener('click', () => openDialog(joinDialog, '#join-room-no'));
+
+    function openInfoDialog() {
+        if (!infoDialog || !infoDialog.showModal) return;
+        applyMeta(currentMeta);
+        infoDialog.showModal();
+    }
+
+    function openEditDialog(roomData) {
+        if (!editDialog || !editDialog.showModal) return;
+        if (infoDialog && infoDialog.open) infoDialog.close();
+        const target = roomData || {
+            roomNo,
+            name: currentMeta.name,
+            description: currentMeta.description,
+            announcement: currentMeta.announcement
+        };
+        const targetInput = document.getElementById('edit-room-target');
+        const noInput = document.getElementById('edit-room-no');
+        const nameInput = document.getElementById('edit-room-name');
+        const descInput = document.getElementById('edit-room-desc');
+        const annInput = document.getElementById('edit-room-announcement');
+        if (targetInput) targetInput.value = target.roomNo;
+        if (noInput) noInput.value = target.roomNo;
+        if (nameInput) nameInput.value = target.name;
+        if (descInput) descInput.value = target.description;
+        if (annInput) annInput.value = target.announcement;
+        editDialog.showModal();
+        if (nameInput) nameInput.focus();
+    }
+
+    const openInfo = document.getElementById('open-room-info');
+    if (openInfo) openInfo.addEventListener('click', openInfoDialog);
+    const openBannerInfo = document.getElementById('open-banner-info');
+    if (openBannerInfo) openBannerInfo.addEventListener('click', openInfoDialog);
+    const infoEditBtn = document.getElementById('info-edit-btn');
+    if (infoEditBtn) infoEditBtn.addEventListener('click', () => openEditDialog());
 
     function openConfirm(opts) {
         if (!confirmDialog || !confirmDialog.showModal) {
@@ -166,6 +244,8 @@
             const scrollTop = roomsList.scrollTop;
             roomsList.replaceChildren(...doc.body.children);
             roomsList.scrollTop = scrollTop;
+            const synced = readMeta(roomsList);
+            if (synced) applyMeta(synced);
         } catch (error) {
             // 保持现有列表，等待下次轮询重试。
         } finally {
@@ -174,16 +254,42 @@
     }
 
     if (roomsList) {
+        let navTimer = null;
         roomsList.addEventListener('click', async function (event) {
             const btn = event.target.closest('[data-cancel-room]');
-            if (!btn) return;
-            btn.disabled = true;
-            try {
-                const ok = await postRoomAction({action: 'cancelApply', room: btn.dataset.cancelRoom});
-                if (ok) await refreshRooms();
-            } finally {
-                btn.disabled = false;
+            if (btn) {
+                btn.disabled = true;
+                try {
+                    const ok = await postRoomAction({action: 'cancelApply', room: btn.dataset.cancelRoom});
+                    if (ok) await refreshRooms();
+                } finally {
+                    btn.disabled = false;
+                }
+                return;
             }
+            const item = event.target.closest('a.room-item[data-owner="true"]');
+            if (!item || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+                return;
+            }
+            event.preventDefault();
+            clearTimeout(navTimer);
+            if (item.classList.contains('active')) return;
+            if (event.detail === 1) {
+                const href = item.href;
+                navTimer = setTimeout(() => { window.location.href = href; }, 220);
+            }
+        });
+        roomsList.addEventListener('dblclick', function (event) {
+            const item = event.target.closest('a.room-item[data-owner="true"]');
+            if (!item) return;
+            clearTimeout(navTimer);
+            event.preventDefault();
+            openEditDialog({
+                roomNo: item.dataset.roomNo,
+                name: item.dataset.roomName || '',
+                description: item.dataset.roomDesc || '',
+                announcement: item.dataset.roomAnnouncement || ''
+            });
         });
     }
 

@@ -66,6 +66,9 @@ public class AppContextListener implements ServletContextListener {
                         + "ROOM_NAME TEXT(60) NOT NULL, OWNER_ACCOUNT TEXT(40) NOT NULL, "
                         + "CREATED_AT DATETIME NOT NULL, ROOM_STATUS TEXT(16) NOT NULL, "
                         + "CONSTRAINT PK_T_ROOM PRIMARY KEY (ROOM_NO))");
+                createIfMissing(connection, "T_ROOM_INFO", "CREATE TABLE T_ROOM_INFO (ROOM_NO TEXT(16) NOT NULL, "
+                        + "DESCRIPTION MEMO, ANNOUNCEMENT MEMO, "
+                        + "CONSTRAINT PK_T_ROOM_INFO PRIMARY KEY (ROOM_NO))");
                 createIfMissing(connection, "T_ROOM_MEMBER", "CREATE TABLE T_ROOM_MEMBER (ROOM_NO TEXT(16) NOT NULL, "
                         + "ACCOUNT TEXT(40) NOT NULL, JOINED_AT DATETIME NOT NULL, "
                         + "CONSTRAINT PK_T_ROOM_MEMBER PRIMARY KEY (ROOM_NO, ACCOUNT))");

@@ -46,8 +46,10 @@ public final class RoomDao {
 
     private Room findRoom(Connection connection, String roomNo) throws SQLException {
         if (Room.PUBLIC_NO.equals(roomNo)) return Room.publicRoom();
-        String sql = "SELECT r.ROOM_NO, r.ROOM_NAME, r.OWNER_ACCOUNT, c.CNAME, r.CREATED_AT, r.ROOM_STATUS "
-                + "FROM T_ROOM r LEFT JOIN T_CUSTOMER c ON r.OWNER_ACCOUNT = c.ACCOUNT "
+        String sql = "SELECT r.ROOM_NO, r.ROOM_NAME, r.OWNER_ACCOUNT, c.CNAME, r.CREATED_AT, r.ROOM_STATUS, "
+                + "i.DESCRIPTION, i.ANNOUNCEMENT "
+                + "FROM (T_ROOM r LEFT JOIN T_CUSTOMER c ON r.OWNER_ACCOUNT = c.ACCOUNT) "
+                + "LEFT JOIN T_ROOM_INFO i ON r.ROOM_NO = i.ROOM_NO "
                 + "WHERE r.ROOM_NO = ?";
         try (PreparedStatement query = connection.prepareStatement(sql)) {
             query.setString(1, roomNo);
@@ -61,7 +63,9 @@ public final class RoomDao {
                         ownerAccount,
                         ownerName == null ? ownerAccount : ownerName,
                         rows.getTimestamp("CREATED_AT").toInstant(),
-                        rows.getString("ROOM_STATUS")
+                        rows.getString("ROOM_STATUS"),
+                        rows.getString("DESCRIPTION"),
+                        rows.getString("ANNOUNCEMENT")
                 );
             }
         }
@@ -103,10 +107,14 @@ public final class RoomDao {
         }
     }
 
-    public synchronized Room createRoom(String requestedNo, String name, Customer owner) throws SQLException {
+    public synchronized Room createRoom(String requestedNo, String name, String description, Customer owner) throws SQLException {
         String roomName = name == null ? "" : name.trim();
         if (roomName.isEmpty() || roomName.length() > 30) {
             throw new IllegalArgumentException("房间名称不能为空，且不能超过 30 个字符。");
+        }
+        String desc = description == null ? "" : description.replace("\r\n", "\n").trim();
+        if (desc.length() > 200) {
+            throw new IllegalArgumentException("房间简介不能超过 200 个字符。");
         }
         String customNo = requestedNo == null ? "" : requestedNo.trim();
         if (!customNo.isEmpty()) {
@@ -149,6 +157,15 @@ public final class RoomDao {
                     insertRoom.setString(5, Room.STATUS_ACTIVE);
                     if (insertRoom.executeUpdate() != 1) throw new SQLException("房间未写入 Access");
                 }
+                if (!desc.isEmpty()) {
+                    try (PreparedStatement insertInfo = connection.prepareStatement(
+                            "INSERT INTO T_ROOM_INFO (ROOM_NO, DESCRIPTION, ANNOUNCEMENT) VALUES (?, ?, ?)")) {
+                        insertInfo.setString(1, roomNo);
+                        insertInfo.setString(2, desc);
+                        insertInfo.setString(3, "");
+                        if (insertInfo.executeUpdate() != 1) throw new SQLException("房间简介未写入 Access");
+                    }
+                }
                 try (PreparedStatement insertMember = connection.prepareStatement(
                         "INSERT INTO T_ROOM_MEMBER (ROOM_NO, ACCOUNT, JOINED_AT) VALUES (?, ?, ?)")) {
                     insertMember.setString(1, roomNo);
@@ -157,7 +174,60 @@ public final class RoomDao {
                     if (insertMember.executeUpdate() != 1) throw new SQLException("房主成员未写入 Access");
                 }
                 connection.commit();
-                return new Room(roomNo, roomName, owner.getAccount(), owner.getName(), now, Room.STATUS_ACTIVE);
+                return new Room(roomNo, roomName, owner.getAccount(), owner.getName(), now, Room.STATUS_ACTIVE, desc, "");
+            } catch (SQLException | RuntimeException failure) {
+                connection.rollback();
+                throw failure;
+            }
+        }
+    }
+
+    public synchronized Room updateRoom(String roomNo, String ownerAccount, String name,
+                                        String description, String announcement) throws SQLException {
+        String roomName = name == null ? "" : name.trim();
+        if (roomName.isEmpty() || roomName.length() > 30) {
+            throw new IllegalArgumentException("房间名称不能为空，且不能超过 30 个字符。");
+        }
+        String desc = description == null ? "" : description.replace("\r\n", "\n").trim();
+        if (desc.length() > 200) {
+            throw new IllegalArgumentException("房间简介不能超过 200 个字符。");
+        }
+        String ann = announcement == null ? "" : announcement.replace("\r\n", "\n").trim();
+        if (ann.length() > 500) {
+            throw new IllegalArgumentException("房间公告不能超过 500 个字符。");
+        }
+        try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
+            connection.setAutoCommit(false);
+            try {
+                Room existing = findRoom(connection, roomNo);
+                if (existing == null || !existing.isActive() || !existing.isOwner(ownerAccount)) {
+                    connection.rollback();
+                    throw new IllegalStateException("仅房主可以编辑未关闭的房间。");
+                }
+                try (PreparedStatement updateRoom = connection.prepareStatement(
+                        "UPDATE T_ROOM SET ROOM_NAME = ? WHERE ROOM_NO = ?")) {
+                    updateRoom.setString(1, roomName);
+                    updateRoom.setString(2, roomNo);
+                    if (updateRoom.executeUpdate() != 1) throw new SQLException("房间名称未能更新");
+                }
+                boolean hasInfo;
+                try (PreparedStatement query = connection.prepareStatement(
+                        "SELECT ROOM_NO FROM T_ROOM_INFO WHERE ROOM_NO = ?")) {
+                    query.setString(1, roomNo);
+                    try (ResultSet rows = query.executeQuery()) { hasInfo = rows.next(); }
+                }
+                String infoSql = hasInfo
+                        ? "UPDATE T_ROOM_INFO SET DESCRIPTION = ?, ANNOUNCEMENT = ? WHERE ROOM_NO = ?"
+                        : "INSERT INTO T_ROOM_INFO (DESCRIPTION, ANNOUNCEMENT, ROOM_NO) VALUES (?, ?, ?)";
+                try (PreparedStatement saveInfo = connection.prepareStatement(infoSql)) {
+                    saveInfo.setString(1, desc);
+                    saveInfo.setString(2, ann);
+                    saveInfo.setString(3, roomNo);
+                    if (saveInfo.executeUpdate() != 1) throw new SQLException("房间信息未能保存");
+                }
+                connection.commit();
+                return new Room(roomNo, roomName, existing.ownerAccount, existing.ownerName,
+                        existing.createdAt, existing.status, desc, ann);
             } catch (SQLException | RuntimeException failure) {
                 connection.rollback();
                 throw failure;
@@ -448,6 +518,11 @@ public final class RoomDao {
                     deleteMembers.setString(1, roomNo);
                     deleteMembers.executeUpdate();
                 }
+                try (PreparedStatement deleteInfo = connection.prepareStatement(
+                        "DELETE FROM T_ROOM_INFO WHERE ROOM_NO = ?")) {
+                    deleteInfo.setString(1, roomNo);
+                    deleteInfo.executeUpdate();
+                }
                 try (PreparedStatement closeRoom = connection.prepareStatement(
                         "UPDATE T_ROOM SET ROOM_STATUS = ? WHERE ROOM_NO = ?")) {
                     closeRoom.setString(1, Room.STATUS_CLOSED);
@@ -483,9 +558,11 @@ public final class RoomDao {
     }
 
     public List<Room> listUserRooms(String account) throws SQLException {
-        String sql = "SELECT r.ROOM_NO, r.ROOM_NAME, r.OWNER_ACCOUNT, c.CNAME, r.CREATED_AT, r.ROOM_STATUS "
-                + "FROM (T_ROOM r INNER JOIN T_ROOM_MEMBER m ON r.ROOM_NO = m.ROOM_NO) "
-                + "LEFT JOIN T_CUSTOMER c ON r.OWNER_ACCOUNT = c.ACCOUNT "
+        String sql = "SELECT r.ROOM_NO, r.ROOM_NAME, r.OWNER_ACCOUNT, c.CNAME, r.CREATED_AT, r.ROOM_STATUS, "
+                + "i.DESCRIPTION, i.ANNOUNCEMENT "
+                + "FROM ((T_ROOM r INNER JOIN T_ROOM_MEMBER m ON r.ROOM_NO = m.ROOM_NO) "
+                + "LEFT JOIN T_CUSTOMER c ON r.OWNER_ACCOUNT = c.ACCOUNT) "
+                + "LEFT JOIN T_ROOM_INFO i ON r.ROOM_NO = i.ROOM_NO "
                 + "WHERE m.ACCOUNT = ? AND r.ROOM_STATUS = ? "
                 + "ORDER BY r.CREATED_AT DESC, r.ROOM_NO ASC";
         List<Room> rooms = new ArrayList<>();
@@ -503,7 +580,9 @@ public final class RoomDao {
                             ownerAccount,
                             ownerName == null ? ownerAccount : ownerName,
                             rows.getTimestamp("CREATED_AT").toInstant(),
-                            rows.getString("ROOM_STATUS")
+                            rows.getString("ROOM_STATUS"),
+                            rows.getString("DESCRIPTION"),
+                            rows.getString("ANNOUNCEMENT")
                     ));
                 }
             }

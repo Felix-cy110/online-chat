@@ -275,11 +275,29 @@ public class ChatRoom {
         return Collections.unmodifiableList(result);
     }
 
-    public synchronized Room createRoom(String sessionId, String requestedNo, String name) throws SQLException {
+    public synchronized Room createRoom(String sessionId, String requestedNo, String name, String description) throws SQLException {
         Customer owner = member(sessionId);
-        Room created = roomDao.createRoom(requestedNo, name, owner);
+        Room created = roomDao.createRoom(requestedNo, name, description, owner);
         addSystem(created.roomNo, owner.getName() + " 创建了房间");
         return created;
+    }
+
+    public synchronized Room updateRoom(String sessionId, String rawRoomNo, String name,
+                                        String description, String announcement) throws SQLException {
+        Customer owner = member(sessionId);
+        Room before = requireOwner(rawRoomNo, owner.getAccount());
+        Room updated = roomDao.updateRoom(before.roomNo, owner.getAccount(), name, description, announcement);
+        boolean nameChanged = !before.name.equals(updated.name);
+        boolean descChanged = !before.description.equals(updated.description);
+        boolean annChanged = !before.announcement.equals(updated.announcement);
+        if (nameChanged && !descChanged && !annChanged) {
+            addSystem(before.roomNo, "房主将房间名称修改为「" + updated.name + "」");
+        } else if (annChanged && !nameChanged && !descChanged) {
+            addSystem(before.roomNo, updated.announcement.isEmpty() ? "房主清空了房间公告" : "房主更新了房间公告");
+        } else if (nameChanged || descChanged || annChanged) {
+            addSystem(before.roomNo, "房主更新了房间信息");
+        }
+        return updated;
     }
 
     public synchronized RoomDao.ApplyResult applyToJoin(String sessionId, String roomNo) throws SQLException {

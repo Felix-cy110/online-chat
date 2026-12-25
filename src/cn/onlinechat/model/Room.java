@@ -13,14 +13,23 @@ public final class Room {
     public final String ownerName;
     public final Instant createdAt;
     public final String status;
+    public final String description;
+    public final String announcement;
 
     public Room(String roomNo, String name, String ownerAccount, String ownerName, Instant createdAt, String status) {
+        this(roomNo, name, ownerAccount, ownerName, createdAt, status, "", "");
+    }
+
+    public Room(String roomNo, String name, String ownerAccount, String ownerName, Instant createdAt, String status,
+                String description, String announcement) {
         this.roomNo = roomNo;
         this.name = name;
         this.ownerAccount = ownerAccount == null ? "" : ownerAccount;
         this.ownerName = ownerName == null ? "" : ownerName;
         this.createdAt = createdAt;
         this.status = status;
+        this.description = description == null ? "" : description;
+        this.announcement = announcement == null ? "" : announcement;
     }
 
     public boolean isPublic() {

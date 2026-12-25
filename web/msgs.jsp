@@ -80,7 +80,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=rooms1">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=rooms3">
     <title>聊天信息</title>
 </head>
 <body class="frame-page <%= usersView ? "members-view" : "messages-view" %>">
@@ -230,7 +230,7 @@
 </section>
 <% if (fragment) return; %>
 <button type="button" id="latest" class="history-control" hidden></button>
-<script src="${pageContext.request.contextPath}/assets/history.js?v=rooms1"></script>
+<script src="${pageContext.request.contextPath}/assets/history.js?v=rooms3"></script>
 <% } %>
 <script>
     document.addEventListener('click', function (event) {

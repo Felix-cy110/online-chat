@@ -37,6 +37,10 @@ public class RoomServlet extends HttpServlet {
         Customer viewer = (Customer) request.getSession(false).getAttribute("customer");
         String currentRoom = ChatRoom.normalizeRoomNo(request.getParameter("current"));
         try {
+            ChatRoom.AccessResult access = chatRoom.checkAccess(currentRoom, viewer.getAccount());
+            if (access.allowed) {
+                request.setAttribute("currentRoomObj", access.room);
+            }
             request.setAttribute("currentRoom", currentRoom);
             request.setAttribute("myRooms", chatRoom.listUserRooms(viewer.getAccount()));
             request.setAttribute("pendingCounts", chatRoom.pendingRequestCountsForOwner(viewer.getAccount()));
@@ -72,7 +76,8 @@ public class RoomServlet extends HttpServlet {
 
         try {
             if ("create".equals(action)) {
-                Room created = chatRoom.createRoom(session.getId(), roomNo, request.getParameter("name"));
+                Room created = chatRoom.createRoom(session.getId(), roomNo,
+                        request.getParameter("name"), request.getParameter("description"));
                 session.setAttribute("roomNotice", "已创建房间「" + created.name + "」，房间号：" + created.roomNo);
                 String target = roomUrl(contextPath, created.roomNo);
                 if (ajax) {
@@ -80,6 +85,20 @@ public class RoomServlet extends HttpServlet {
                     response.setStatus(HttpServletResponse.SC_NO_CONTENT);
                 } else {
                     response.sendRedirect(target);
+                }
+                return;
+            }
+            if ("update".equals(action)) {
+                Room updated = chatRoom.updateRoom(session.getId(), roomNo,
+                        request.getParameter("name"),
+                        request.getParameter("description"),
+                        request.getParameter("announcement"));
+                if (ajax) {
+                    response.setStatus(HttpServletResponse.SC_NO_CONTENT);
+                } else {
+                    session.setAttribute("roomNotice", "房间信息已保存。");
+                    String rawCurrent = value(request.getParameter("currentRoom")).trim();
+                    response.sendRedirect(roomUrl(contextPath, rawCurrent.isEmpty() ? updated.roomNo : currentRoom));
                 }
                 return;
             }

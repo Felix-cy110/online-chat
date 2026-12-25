@@ -5,6 +5,7 @@
     Customer viewer = (Customer) session.getAttribute("customer");
     String currentRoom = (String) request.getAttribute("currentRoom");
     if (currentRoom == null) currentRoom = Room.PUBLIC_NO;
+    Room currentRoomObj = (Room) request.getAttribute("currentRoomObj");
     @SuppressWarnings("unchecked")
     List<Room> myRooms = (List<Room>) request.getAttribute("myRooms");
     if (myRooms == null) myRooms = Collections.emptyList();
@@ -16,6 +17,13 @@
     if (myApplications == null) myApplications = Collections.emptyList();
     String ctx = request.getContextPath();
 %>
+<% if (currentRoomObj != null && !currentRoomObj.isPublic()) { %>
+<div class="rooms-meta" hidden
+     data-room-no="<%= escape(currentRoomObj.roomNo) %>"
+     data-room-name="<%= escape(currentRoomObj.name) %>"
+     data-room-desc="<%= escape(currentRoomObj.description) %>"
+     data-room-announcement="<%= escape(currentRoomObj.announcement) %>"></div>
+<% } %>
 <section class="rooms-group" aria-label="公共空间">
     <h2 class="rooms-heading">公共空间</h2>
     <a class="room-item<%= Room.PUBLIC_NO.equals(currentRoom) ? " active" : "" %>" href="<%= ctx %>/chatForm.jsp?room=public">
@@ -38,7 +46,13 @@
             int pending = count == null ? 0 : count;
             String href = ctx + "/chatForm.jsp?room=" + URLEncoder.encode(item.roomNo, "UTF-8");
     %>
-    <a class="room-item<%= isActive ? " active" : "" %>" href="<%= href %>" title="房间号：<%= escape(item.roomNo) %>">
+    <a class="room-item<%= isActive ? " active" : "" %>" href="<%= href %>"
+       <% if (isOwner) { %>data-owner="true"
+       data-room-no="<%= escape(item.roomNo) %>"
+       data-room-name="<%= escape(item.name) %>"
+       data-room-desc="<%= escape(item.description) %>"
+       data-room-announcement="<%= escape(item.announcement) %>"
+       title="房间号：<%= escape(item.roomNo) %>（双击编辑房间信息）"<% } else { %>title="房间号：<%= escape(item.roomNo) %>"<% } %>>
         <span class="room-avatar" aria-hidden="true"><%= escape(item.name.substring(0, item.name.offsetByCodePoints(0, Math.min(1, item.name.codePointCount(0, item.name.length()))))) %></span>
         <span class="room-meta">
             <strong><%= escape(item.name) %></strong>
