@@ -1,11 +1,15 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.Profile" %>
+<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.Profile,cn.onlinechat.model.Room,java.net.URLEncoder" %>
 <%@ include file="/WEB-INF/html.jspf" %>
 <%@ include file="/WEB-INF/avatar.jspf" %>
 <%
     Customer customer = (Customer) session.getAttribute("customer");
     Profile profile = (Profile) request.getAttribute("profile");
     if (profile == null) { response.sendRedirect(request.getContextPath() + "/profileForm"); return; }
+    String backRoom = (String) request.getAttribute("backRoom");
+    if (backRoom == null || backRoom.isEmpty()) backRoom = Room.PUBLIC_NO;
+    String backUrl = request.getContextPath() + "/chatForm.jsp"
+            + (Room.PUBLIC_NO.equals(backRoom) ? "" : "?room=" + URLEncoder.encode(backRoom, "UTF-8"));
 %>
 <!DOCTYPE html>
 <html lang="zh-CN">
@@ -13,13 +17,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>个人资料 · 在线交流系统</title>
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=profile1">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=rooms1">
 </head>
 <body class="profile-page">
 <%@ include file="/WEB-INF/notice.jspf" %>
 <main class="profile-shell">
     <header class="profile-header">
-        <a class="back-chat" href="${pageContext.request.contextPath}/chatForm.jsp">‹ 返回聊天室</a>
+        <a class="back-chat" href="<%= backUrl %>">‹ 返回聊天室</a>
         <h1>个人资料</h1>
         <span class="profile-header-user"><%= avatar(customer) %><%= escape(customer.getName()) %></span>
     </header>
@@ -50,7 +54,7 @@
                 <label for="profile-confirm">确认新密码</label>
                 <input id="profile-confirm" name="confirmPassword" type="password" minlength="6" maxlength="40" autocomplete="new-password" placeholder="再次输入新密码">
                 <div class="profile-actions">
-                    <a class="secondary" href="${pageContext.request.contextPath}/chatForm.jsp">取消</a>
+                    <a class="secondary" href="<%= backUrl %>">取消</a>
                     <button type="submit">保存资料</button>
                 </div>
             </form>

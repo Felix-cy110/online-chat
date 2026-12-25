@@ -1,0 +1,222 @@
+(function () {
+    const roomNo = document.body.dataset.room || 'public';
+    const token = document.body.dataset.roomToken || '';
+    const roomsPanel = document.getElementById('rooms-panel');
+    const toggleRooms = document.getElementById('toggle-rooms');
+    const roomsList = document.getElementById('rooms-list');
+    const createDialog = document.getElementById('create-room-dialog');
+    const joinDialog = document.getElementById('join-room-dialog');
+    const confirmDialog = document.getElementById('confirm-dialog');
+    const confirmTitle = document.getElementById('confirm-title');
+    const confirmMessage = document.getElementById('confirm-message');
+    const confirmOk = document.getElementById('confirm-ok');
+    const confirmCancel = document.getElementById('confirm-cancel');
+    const membersFrame = document.querySelector('#members-panel iframe');
+    const messagesFrame = document.querySelector('.conversation-panel');
+    let confirmAction = null;
+
+    if (toggleRooms && roomsPanel) {
+        toggleRooms.addEventListener('click', function () {
+            roomsPanel.hidden = !roomsPanel.hidden;
+            toggleRooms.setAttribute('aria-expanded', String(!roomsPanel.hidden));
+            toggleRooms.title = roomsPanel.hidden ? '展开房间列表' : '收起房间列表';
+        });
+    }
+
+    function openDialog(dialog, focusSelector) {
+        if (!dialog || !dialog.showModal) return;
+        const form = dialog.querySelector('form');
+        if (form) form.reset();
+        dialog.showModal();
+        const field = focusSelector && dialog.querySelector(focusSelector);
+        if (field) field.focus();
+    }
+
+    document.querySelectorAll('.room-dialog .dialog-cancel').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const dlg = btn.closest('dialog');
+            if (dlg && dlg.close) dlg.close();
+        });
+    });
+
+    const openCreate = document.getElementById('open-create-room');
+    if (openCreate) openCreate.addEventListener('click', () => openDialog(createDialog, '#create-room-name'));
+    const openJoin = document.getElementById('open-join-room');
+    if (openJoin) openJoin.addEventListener('click', () => openDialog(joinDialog, '#join-room-no'));
+
+    function openConfirm(opts) {
+        if (!confirmDialog || !confirmDialog.showModal) {
+            if (window.confirm(opts.message)) opts.onConfirm();
+            return;
+        }
+        confirmTitle.textContent = opts.title || '确认操作';
+        confirmMessage.textContent = opts.message || '';
+        confirmOk.textContent = opts.confirmText || '确定';
+        confirmOk.classList.toggle('danger-solid', Boolean(opts.danger));
+        confirmAction = opts.onConfirm;
+        confirmDialog.showModal();
+        confirmCancel.focus();
+    }
+
+    if (confirmCancel) confirmCancel.addEventListener('click', () => {
+        confirmAction = null;
+        confirmDialog.close();
+    });
+    if (confirmOk) confirmOk.addEventListener('click', () => {
+        const fn = confirmAction;
+        confirmAction = null;
+        confirmDialog.close();
+        if (fn) fn();
+    });
+    if (confirmDialog) confirmDialog.addEventListener('close', () => {
+        confirmAction = null;
+    });
+
+    const codeBtn = document.querySelector('.room-code');
+    if (codeBtn) {
+        const originalText = codeBtn.textContent;
+        codeBtn.addEventListener('click', async function () {
+            const code = codeBtn.dataset.room;
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    await navigator.clipboard.writeText(code);
+                } else {
+                    const temp = document.createElement('input');
+                    temp.value = code;
+                    document.body.appendChild(temp);
+                    temp.select();
+                    document.execCommand('copy');
+                    temp.remove();
+                }
+                codeBtn.textContent = '已复制 ' + code;
+                setTimeout(() => { codeBtn.textContent = originalText; }, 1600);
+            } catch (error) {
+                window.showNotice('房间号：' + code);
+            }
+        });
+    }
+
+    async function postRoomAction(params) {
+        const body = new URLSearchParams(Object.assign({token, currentRoom: roomNo}, params));
+        const response = await fetch('roomAction', {
+            method: 'POST',
+            headers: {'X-Chat-Action': '1'},
+            body
+        });
+        if (response.status === 401 || response.redirected) {
+            window.location.replace('loginForm.jsp');
+            return false;
+        }
+        const redirect = response.headers.get('X-Room-Redirect');
+        if (redirect) {
+            window.location.replace(redirect);
+            return false;
+        }
+        if (!response.ok) {
+            const text = (await response.text().catch(() => '')).trim();
+            window.showNotice(text || '操作失败，请稍后重试。');
+            return false;
+        }
+        return true;
+    }
+
+    const dissolveBtn = document.getElementById('dissolve-room');
+    if (dissolveBtn) {
+        dissolveBtn.addEventListener('click', function () {
+            const name = dissolveBtn.dataset.name;
+            const targetRoom = dissolveBtn.dataset.room;
+            openConfirm({
+                title: '注销房间',
+                message: '确定要注销房间「' + name + '」吗？注销后所有成员将无法再进入，该房间的聊天记录与附件也将被清除。',
+                confirmText: '确认注销',
+                danger: true,
+                onConfirm: () => postRoomAction({action: 'dissolve', room: targetRoom})
+            });
+        });
+    }
+
+    const leaveBtn = document.getElementById('leave-room');
+    if (leaveBtn) {
+        leaveBtn.addEventListener('click', function () {
+            const name = leaveBtn.dataset.name;
+            const targetRoom = leaveBtn.dataset.room;
+            openConfirm({
+                title: '退出房间',
+                message: '确定要退出房间「' + name + '」吗？退出后如需再次进入需要重新申请。',
+                confirmText: '确认退出',
+                danger: false,
+                onConfirm: () => postRoomAction({action: 'leave', room: targetRoom})
+            });
+        });
+    }
+
+    let refreshing = false;
+    async function refreshRooms() {
+        if (!roomsList || refreshing) return;
+        refreshing = true;
+        try {
+            const response = await fetch('roomsSidebar?current=' + encodeURIComponent(roomNo));
+            if (response.status === 401 || response.redirected) {
+                window.location.replace('loginForm.jsp');
+                return;
+            }
+            if (!response.ok) return;
+            const html = await response.text();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const scrollTop = roomsList.scrollTop;
+            roomsList.replaceChildren(...doc.body.children);
+            roomsList.scrollTop = scrollTop;
+        } catch (error) {
+            // 保持现有列表，等待下次轮询重试。
+        } finally {
+            refreshing = false;
+        }
+    }
+
+    if (roomsList) {
+        roomsList.addEventListener('click', async function (event) {
+            const btn = event.target.closest('[data-cancel-room]');
+            if (!btn) return;
+            btn.disabled = true;
+            try {
+                const ok = await postRoomAction({action: 'cancelApply', room: btn.dataset.cancelRoom});
+                if (ok) await refreshRooms();
+            } finally {
+                btn.disabled = false;
+            }
+        });
+    }
+
+    function reloadMembersAndMessages() {
+        if (membersFrame && membersFrame.contentWindow) {
+            membersFrame.contentWindow.location.reload();
+        }
+        if (messagesFrame && messagesFrame.contentWindow && messagesFrame.contentWindow.refreshMessages) {
+            messagesFrame.contentWindow.refreshMessages();
+        }
+        refreshRooms();
+    }
+
+    window.handleRoomMemberAction = async function (action, account, name) {
+        if (action === 'kick') {
+            openConfirm({
+                title: '踢出成员',
+                message: '确定要将「' + name + '」移出当前房间吗？移出后对方需要重新申请并等待房主同意。',
+                confirmText: '确认踢出',
+                danger: true,
+                onConfirm: async () => {
+                    const ok = await postRoomAction({action: 'kick', room: roomNo, account});
+                    if (ok) reloadMembersAndMessages();
+                }
+            });
+            return;
+        }
+        if (action === 'approve' || action === 'reject') {
+            const ok = await postRoomAction({action, room: roomNo, account});
+            if (ok) reloadMembersAndMessages();
+        }
+    };
+
+    window.refreshRooms = refreshRooms;
+    window.setInterval(refreshRooms, 10000);
+})();

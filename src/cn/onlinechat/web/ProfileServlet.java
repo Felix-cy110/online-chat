@@ -50,6 +50,11 @@ public class ProfileServlet extends HttpServlet {
             } else {
                 if (request.getSession().getAttribute("profileToken") == null)
                     request.getSession().setAttribute("profileToken", java.util.UUID.randomUUID().toString());
+                String backParam = request.getParameter("room");
+                if (backParam == null || backParam.trim().isEmpty()) {
+                    backParam = (String) request.getSession().getAttribute("activeRoom");
+                }
+                request.setAttribute("backRoom", ChatRoom.normalizeRoomNo(backParam));
                 request.setAttribute("notice", request.getSession().getAttribute("profileNotice"));
                 request.getSession().removeAttribute("profileNotice");
                 request.getRequestDispatcher("/profile.jsp").forward(request, response);

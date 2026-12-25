@@ -1,0 +1,66 @@
+<%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
+<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.Room,cn.onlinechat.model.RoomRequest,java.net.URLEncoder,java.util.Collections,java.util.List,java.util.Map" %>
+<%@ include file="/WEB-INF/html.jspf" %>
+<%
+    Customer viewer = (Customer) session.getAttribute("customer");
+    String currentRoom = (String) request.getAttribute("currentRoom");
+    if (currentRoom == null) currentRoom = Room.PUBLIC_NO;
+    @SuppressWarnings("unchecked")
+    List<Room> myRooms = (List<Room>) request.getAttribute("myRooms");
+    if (myRooms == null) myRooms = Collections.emptyList();
+    @SuppressWarnings("unchecked")
+    Map<String, Integer> pendingCounts = (Map<String, Integer>) request.getAttribute("pendingCounts");
+    if (pendingCounts == null) pendingCounts = Collections.emptyMap();
+    @SuppressWarnings("unchecked")
+    List<RoomRequest> myApplications = (List<RoomRequest>) request.getAttribute("myApplications");
+    if (myApplications == null) myApplications = Collections.emptyList();
+    String ctx = request.getContextPath();
+%>
+<section class="rooms-group" aria-label="公共空间">
+    <h2 class="rooms-heading">公共空间</h2>
+    <a class="room-item<%= Room.PUBLIC_NO.equals(currentRoom) ? " active" : "" %>" href="<%= ctx %>/chatForm.jsp?room=public">
+        <span class="room-avatar public-room" aria-hidden="true">公</span>
+        <span class="room-meta">
+            <strong>公共聊天室</strong>
+            <small>全体注册成员</small>
+        </span>
+    </a>
+</section>
+<section class="rooms-group" aria-label="我的房间">
+    <h2 class="rooms-heading">我的房间 <span><%= myRooms.size() %></span></h2>
+    <% if (myRooms.isEmpty()) { %>
+    <p class="rooms-empty">暂无房间，点击上方创建或加入</p>
+    <% } else {
+        for (Room item : myRooms) {
+            boolean isActive = item.roomNo.equals(currentRoom);
+            boolean isOwner = viewer != null && item.isOwner(viewer.getAccount());
+            Integer count = pendingCounts.get(item.roomNo);
+            int pending = count == null ? 0 : count;
+            String href = ctx + "/chatForm.jsp?room=" + URLEncoder.encode(item.roomNo, "UTF-8");
+    %>
+    <a class="room-item<%= isActive ? " active" : "" %>" href="<%= href %>" title="房间号：<%= escape(item.roomNo) %>">
+        <span class="room-avatar" aria-hidden="true"><%= escape(item.name.substring(0, item.name.offsetByCodePoints(0, Math.min(1, item.name.codePointCount(0, item.name.length()))))) %></span>
+        <span class="room-meta">
+            <strong><%= escape(item.name) %></strong>
+            <small>#<%= escape(item.roomNo) %><% if (isOwner) { %><em class="tag-owner">房主</em><% } %></small>
+        </span>
+        <% if (isOwner && pending > 0) { %><span class="pending-badge" title="有 <%= pending %> 条待审批申请"><%= pending %></span><% } %>
+    </a>
+    <% } } %>
+</section>
+<% if (!myApplications.isEmpty()) { %>
+<section class="rooms-group" aria-label="加入申请">
+    <h2 class="rooms-heading">加入申请 <span><%= myApplications.size() %></span></h2>
+    <% for (RoomRequest app : myApplications) {
+        boolean rejected = RoomRequest.STATUS_REJECTED.equals(app.status);
+    %>
+    <div class="room-application<%= rejected ? " rejected" : "" %>">
+        <div class="room-meta">
+            <strong><%= escape(app.roomName) %></strong>
+            <small>#<%= escape(app.roomNo) %> · <%= rejected ? "已被拒绝" : "等待房主同意" %></small>
+        </div>
+        <button type="button" class="link-btn" data-cancel-room="<%= escape(app.roomNo) %>"><%= rejected ? "清除" : "取消" %></button>
+    </div>
+    <% } %>
+</section>
+<% } %>

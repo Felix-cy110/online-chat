@@ -16,7 +16,7 @@ public final class MessagePager {
         this.dao = dao;
     }
 
-    Page read(String before, String after, int latestId, List<ChatMessage> notices) throws SQLException {
+    Page read(String roomNo, String before, String after, int latestId, List<ChatMessage> notices) throws SQLException {
         if (before != null && after != null) throw new IllegalArgumentException();
         boolean forward = after != null;
         Integer cursor = null;
@@ -25,8 +25,8 @@ public final class MessagePager {
             if (cursor < 0) throw new IllegalArgumentException();
         }
         // 轮询时若聊天室没有变化，不必访问 Access。
-        if (forward && cursor == latestId) return new Page(Collections.emptyList(), false, false);
-        List<ChatMessage> rows = dao.read(cursor, forward, PAGE_SIZE);
+        if (forward && cursor >= latestId) return new Page(Collections.emptyList(), false, false, latestId);
+        List<ChatMessage> rows = dao.read(roomNo, cursor, forward, PAGE_SIZE);
         boolean more = rows.size() > PAGE_SIZE;
         if (more) rows.remove(PAGE_SIZE);
         if (!forward) Collections.reverse(rows);
@@ -40,18 +40,20 @@ public final class MessagePager {
             }
             rows.sort(Comparator.comparingInt(ChatMessage::getId));
         }
-        return new Page(rows, !forward && more, forward && more);
+        return new Page(rows, !forward && more, forward && more, latestId);
     }
 
     public static final class Page {
         public final List<ChatMessage> messages;
         public final boolean hasOlder;
         public final boolean hasNewer;
+        public final int latestId;
 
-        private Page(List<ChatMessage> messages, boolean hasOlder, boolean hasNewer) {
+        private Page(List<ChatMessage> messages, boolean hasOlder, boolean hasNewer, int latestId) {
             this.messages = messages;
             this.hasOlder = hasOlder;
             this.hasNewer = hasNewer;
+            this.latestId = latestId;
         }
     }
 }

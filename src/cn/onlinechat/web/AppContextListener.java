@@ -2,6 +2,8 @@ package cn.onlinechat.web;
 
 import cn.onlinechat.dao.CustomerDao;
 import cn.onlinechat.dao.MessageDao;
+import cn.onlinechat.dao.RoomDao;
+import cn.onlinechat.service.AttachmentStore;
 import cn.onlinechat.service.ChatRoom;
 import com.healthmarketscience.jackcess.Database;
 import com.healthmarketscience.jackcess.DatabaseBuilder;
@@ -22,6 +24,8 @@ import java.sql.Statement;
 public class AppContextListener implements ServletContextListener {
     public static final String CHAT_ROOM = "chatRoom";
     public static final String CUSTOMER_DAO = "customerDao";
+    public static final String ROOM_DAO = "roomDao";
+    public static final String ATTACHMENT_STORE = "attachmentStore";
     public static final String DATABASE_PATH = "databasePath";
 
     @Override
@@ -58,6 +62,19 @@ public class AppContextListener implements ServletContextListener {
                 createIfMissing(connection, "T_MESSAGE_LIKE", "CREATE TABLE T_MESSAGE_LIKE (MSG_ID LONG NOT NULL, "
                         + "ACCOUNT TEXT(40) NOT NULL, CNAME TEXT(40) NOT NULL, "
                         + "CONSTRAINT PK_T_MESSAGE_LIKE PRIMARY KEY (MSG_ID, ACCOUNT))");
+                createIfMissing(connection, "T_ROOM", "CREATE TABLE T_ROOM (ROOM_NO TEXT(16) NOT NULL, "
+                        + "ROOM_NAME TEXT(60) NOT NULL, OWNER_ACCOUNT TEXT(40) NOT NULL, "
+                        + "CREATED_AT DATETIME NOT NULL, ROOM_STATUS TEXT(16) NOT NULL, "
+                        + "CONSTRAINT PK_T_ROOM PRIMARY KEY (ROOM_NO))");
+                createIfMissing(connection, "T_ROOM_MEMBER", "CREATE TABLE T_ROOM_MEMBER (ROOM_NO TEXT(16) NOT NULL, "
+                        + "ACCOUNT TEXT(40) NOT NULL, JOINED_AT DATETIME NOT NULL, "
+                        + "CONSTRAINT PK_T_ROOM_MEMBER PRIMARY KEY (ROOM_NO, ACCOUNT))");
+                createIfMissing(connection, "T_ROOM_REQUEST", "CREATE TABLE T_ROOM_REQUEST (ROOM_NO TEXT(16) NOT NULL, "
+                        + "ACCOUNT TEXT(40) NOT NULL, REQ_STATUS TEXT(16) NOT NULL, "
+                        + "REQUESTED_AT DATETIME NOT NULL, HANDLED_AT DATETIME, "
+                        + "CONSTRAINT PK_T_ROOM_REQUEST PRIMARY KEY (ROOM_NO, ACCOUNT))");
+                createIfMissing(connection, "T_ROOM_MESSAGE", "CREATE TABLE T_ROOM_MESSAGE (MSG_ID LONG NOT NULL, "
+                        + "ROOM_NO TEXT(16) NOT NULL, CONSTRAINT PK_T_ROOM_MESSAGE PRIMARY KEY (MSG_ID))");
                 insertDemoUserIfMissing(connection, "0001", "123456", "李方");
                 insertDemoUserIfMissing(connection, "0002", "123456", "王伟");
                 insertDemoUserIfMissing(connection, "chenyang", "123456", "陈阳");
@@ -65,9 +82,13 @@ public class AppContextListener implements ServletContextListener {
                 insertDemoUserIfMissing(connection, "ruchengguang", "123456", "茹程广");
                 insertDemoUserIfMissing(connection, "wanghuijie", "123456", "王挥杰");
             }
+            AttachmentStore store = new AttachmentStore(dataDirectory.toPath().resolve("uploads"));
+            RoomDao roomDao = new RoomDao(jdbcUrl);
             context.setAttribute(DATABASE_PATH, databaseFile.getAbsolutePath());
             context.setAttribute(CUSTOMER_DAO, new CustomerDao(jdbcUrl));
-            context.setAttribute(CHAT_ROOM, new ChatRoom(new MessageDao(jdbcUrl)));
+            context.setAttribute(ROOM_DAO, roomDao);
+            context.setAttribute(ATTACHMENT_STORE, store);
+            context.setAttribute(CHAT_ROOM, new ChatRoom(new MessageDao(jdbcUrl), roomDao));
         } catch (Exception exception) {
             throw new IllegalStateException("无法初始化 Access 数据库", exception);
         }

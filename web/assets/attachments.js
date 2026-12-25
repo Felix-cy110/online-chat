@@ -1,6 +1,7 @@
 (function () {
     const form = document.querySelector('.composer');
     const input = form.elements.msg;
+    const roomNo = form.elements.room ? form.elements.room.value : 'public';
     const picker = document.getElementById('file-picker');
     const tray = document.getElementById('attachments');
     const panel = document.querySelector('.conversation-panel');
@@ -116,6 +117,11 @@
         const response = await fetch('attachment?action=' + action, {
             method: 'POST', headers: {'X-Chat-Upload': '1'}, body, signal
         });
+        const roomRedirect = response.headers.get('X-Room-Redirect');
+        if (roomRedirect) {
+            window.location.replace(roomRedirect);
+            throw new Error('房间状态已变更');
+        }
         if (response.status === 401) window.location.replace('loginForm.jsp');
         if (!response.ok) throw new Error('上传失败');
         return response.text();
@@ -138,7 +144,7 @@
         status.textContent = '上传中 0%';
         let id;
         try {
-            id = await send('start', new URLSearchParams({name: file.name, size: file.size}));
+            id = await send('start', new URLSearchParams({room: roomNo, name: file.name, size: file.size}));
             if (signal.aborted) throw new Error();
             for (let offset = 0; offset < file.size; offset += chunkSize) {
                 const end = Math.min(file.size, offset + chunkSize);
@@ -201,8 +207,10 @@
         posting = true;
         try {
             const response = await fetch(form.action, {
-                method: 'POST', body: new URLSearchParams({action: 'text', msg, replyTo})
+                method: 'POST', body: new URLSearchParams({action: 'text', room: roomNo, msg, replyTo})
             });
+            const roomRedirect = response.headers.get('X-Room-Redirect');
+            if (roomRedirect) return window.location.replace(roomRedirect);
             if (response.redirected) return window.location.replace(response.url);
             if (response.status !== 204) throw new Error();
             if (input.value === draft && form.elements.replyTo.value === replyTo) clearDraft();

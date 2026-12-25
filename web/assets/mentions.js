@@ -2,6 +2,7 @@
     const input = document.querySelector('.composer textarea');
     const trigger = document.getElementById('mention-trigger');
     const menu = document.getElementById('mentions');
+    const roomNo = document.body.dataset.room || 'public';
     let matches = [];
     let active = 0;
     let refreshed = 0;
@@ -51,7 +52,9 @@
         if (!query() || loading || Date.now() - refreshed < 10000) return;
         loading = true;
         try {
-            const response = await fetch('msgs.jsp?view=members');
+            const response = await fetch('msgs.jsp?view=members&room=' + encodeURIComponent(roomNo));
+            const roomRedirect = response.headers.get('X-Room-Redirect');
+            if (roomRedirect) return window.location.replace(roomRedirect);
             if (response.redirected) return window.location.replace(response.url);
             if (!response.ok) throw new Error();
             const doc = new DOMParser().parseFromString(await response.text(), 'text/html');

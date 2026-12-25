@@ -2,6 +2,7 @@ package cn.onlinechat.web;
 
 import cn.onlinechat.model.Attachment;
 import cn.onlinechat.model.ChatMessage;
+import cn.onlinechat.model.Customer;
 import cn.onlinechat.service.AttachmentStore;
 import cn.onlinechat.service.AttachmentStore.Upload;
 import cn.onlinechat.service.ChatRoom;
@@ -12,7 +13,6 @@ import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
-import java.io.File;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.file.Files;
@@ -26,14 +26,9 @@ public class AttachmentServlet extends HttpServlet {
     private ChatRoom room;
 
     @Override
-    public void init() throws ServletException {
+    public void init() {
         room = (ChatRoom) getServletContext().getAttribute(AppContextListener.CHAT_ROOM);
-        File database = new File((String) getServletContext().getAttribute(AppContextListener.DATABASE_PATH));
-        try {
-            store = new AttachmentStore(database.toPath().getParent().resolve("uploads"));
-        } catch (IOException failure) {
-            throw new ServletException("无法创建附件目录", failure);
-        }
+        store = (AttachmentStore) getServletContext().getAttribute(AppContextListener.ATTACHMENT_STORE);
     }
 
     @Override
@@ -45,9 +40,12 @@ public class AttachmentServlet extends HttpServlet {
             return;
         }
         HttpSession session = request.getSession(false);
+        Customer viewer = (Customer) session.getAttribute("customer");
         String action = request.getParameter("action");
         try {
             if ("start".equals(action)) {
+                String roomNo = ChatRoom.normalizeRoomNo(request.getParameter("room"));
+                room.requireAccess(roomNo, viewer.getAccount());
                 long size = Long.parseLong(request.getParameter("size"));
                 if (size > AttachmentStore.MAX_BYTES) {
                     response.sendError(413);
@@ -57,7 +55,7 @@ public class AttachmentServlet extends HttpServlet {
                 synchronized (session) {
                     Upload old = (Upload) session.getAttribute(PENDING);
                     if (old != null) old.cancel();
-                    Upload next = store.new Upload(request.getParameter("name"), (int) size);
+                    Upload next = store.new Upload(roomNo, request.getParameter("name"), (int) size);
                     session.setAttribute(PENDING, next);
                     response.setContentType("text/plain;charset=UTF-8");
                     response.getWriter().write(next.id);
@@ -71,12 +69,15 @@ public class AttachmentServlet extends HttpServlet {
                 return;
             }
             if ("chunk".equals(action)) {
+                room.requireAccess(upload.roomNo, viewer.getAccount());
                 upload.append(Integer.parseInt(request.getParameter("offset")),
                         request.getContentLengthLong(), request.getInputStream());
             } else if ("cancel".equals(action) || "finish".equals(action)) {
                 if ("finish".equals(action)) {
+                    room.requireAccess(upload.roomNo, viewer.getAccount());
                     String target = request.getParameter("replyTo");
-                    ChatMessage.Quote quote = target == null || target.isEmpty() ? null : room.quote(Integer.parseInt(target));
+                    ChatMessage.Quote quote = target == null || target.isEmpty()
+                            ? null : room.quote(upload.roomNo, viewer.getAccount(), Integer.parseInt(target));
                     String caption = request.getParameter("msg");
                     if (caption != null && caption.length() > 500) throw new IllegalArgumentException();
                     upload.publish(room, session.getId(), caption == null ? "" : caption.trim(), quote);
@@ -90,6 +91,17 @@ public class AttachmentServlet extends HttpServlet {
                 throw new IllegalArgumentException();
             }
             response.setStatus(HttpServletResponse.SC_NO_CONTENT);
+        } catch (ChatRoom.RoomAccessException denied) {
+            synchronized (session) {
+                Upload pending = (Upload) session.getAttribute(PENDING);
+                if (pending != null) {
+                    try { pending.cancel(); } catch (IOException ignored) { }
+                    session.removeAttribute(PENDING);
+                }
+            }
+            session.setAttribute("roomNotice", denied.access.message);
+            response.setHeader("X-Room-Redirect", request.getContextPath() + "/chatForm.jsp");
+            response.sendError(denied.access.httpStatus);
         } catch (IllegalArgumentException invalid) {
             response.sendError(400);
         } catch (SQLException | IOException failure) {
@@ -100,9 +112,13 @@ public class AttachmentServlet extends HttpServlet {
 
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException, ServletException {
+        Customer viewer = (Customer) request.getSession(false).getAttribute("customer");
         Attachment file;
         try {
-            file = room.attachment(Integer.parseInt(request.getParameter("id")));
+            file = room.attachment(Integer.parseInt(request.getParameter("id")), viewer.getAccount());
+        } catch (ChatRoom.RoomAccessException denied) {
+            response.sendError(HttpServletResponse.SC_FORBIDDEN);
+            return;
         } catch (NumberFormatException invalid) {
             response.sendError(400);
             return;

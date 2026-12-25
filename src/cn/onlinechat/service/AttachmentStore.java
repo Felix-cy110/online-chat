@@ -38,18 +38,28 @@ public final class AttachmentStore {
         return (file.isImage() ? images : files).resolve(file.key);
     }
 
+    public void deleteQuietly(Attachment file) {
+        if (file == null) return;
+        try { Files.deleteIfExists(path(file, false)); } catch (IOException ignored) { }
+        if (file.isImage()) {
+            try { Files.deleteIfExists(path(file, true)); } catch (IOException ignored) { }
+        }
+    }
+
     public final class Upload {
         public final String id = UUID.randomUUID().toString();
+        public final String roomNo;
         private final String name;
         private final int size;
         private final Path part;
         private int received;
         private boolean closed;
 
-        public Upload(String name, int size) throws IOException {
+        public Upload(String roomNo, String name, int size) throws IOException {
             if (size < 0 || size > MAX_BYTES || name == null || name.trim().isEmpty() || name.length() > 255
                     || name.contains("/") || name.contains("\\") || name.matches(".*[\\p{Cntrl}].*")
                     || name.contains("\r") || name.contains("\n")) throw new IllegalArgumentException();
+            this.roomNo = roomNo;
             this.name = name;
             this.size = size;
             part = Files.createFile(staging.resolve(id + ".part"));
@@ -92,7 +102,7 @@ public final class AttachmentStore {
                 Attachment file = new Attachment(id, name, size, type);
                 saved = Files.move(part, path(file, false));
                 String body = file.label() + (caption.isEmpty() ? "" : "\n" + caption);
-                room.post(sessionId, body, quote, file);
+                room.post(sessionId, roomNo, body, quote, file);
                 committed = true;
             } finally {
                 if (!committed) {

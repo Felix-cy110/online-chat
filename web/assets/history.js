@@ -3,12 +3,14 @@
     const older = document.getElementById('older');
     const latest = document.getElementById('latest');
     const root = document.scrollingElement;
+    const roomNo = list.dataset.room || 'public';
+    const roomParam = '&room=' + encodeURIComponent(roomNo);
     let polling = false;
     let refreshPending = false;
     let unread = 0;
     let failed = false;
     // 提示消失后仍要从上次收到的游标继续，不能退回上一条发言。
-    let cursor = (list.lastElementChild && list.lastElementChild.dataset.id) || '0';
+    let cursor = (list.lastElementChild && list.lastElementChild.dataset.id) || list.dataset.latest || '0';
 
     function scheduleNotices(container) {
         for (const notice of container.querySelectorAll('.system-message')) {
@@ -39,6 +41,11 @@
 
     async function request(url, options) {
         const response = await fetch(url, options);
+        const roomRedirect = response.headers.get('X-Room-Redirect');
+        if (roomRedirect) {
+            window.top.location.replace(roomRedirect);
+            throw new Error('房间状态已变更');
+        }
         if (response.redirected) {
             window.top.location.replace(response.url);
             throw new Error('登录已过期');
@@ -48,7 +55,7 @@
     }
 
     async function fetchPage(direction, cursor) {
-        const response = await request('msgs.jsp?view=messages&' + direction + '=' + cursor);
+        const response = await request('msgs.jsp?view=messages' + roomParam + '&' + direction + '=' + cursor);
         const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
         return doc.getElementById('messages');
     }
@@ -61,7 +68,7 @@
         if (!rows.length) return;
         const sequence = ++likeRequest;
         likeVersion = undefined;
-        const response = await request('msgs.jsp?view=likes&first=' + rows[0].dataset.id +
+        const response = await request('msgs.jsp?view=likes' + roomParam + '&first=' + rows[0].dataset.id +
             '&last=' + rows[rows.length - 1].dataset.id);
         const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
         if (sequence !== likeRequest) return;
@@ -106,7 +113,7 @@
         action.setAttribute('aria-busy', 'true');
         try {
             const liked = action.getAttribute('aria-pressed') !== 'true';
-            await request('chatAction', {method: 'POST', body: new URLSearchParams({action: 'like', id, liked})});
+            await request('chatAction', {method: 'POST', body: new URLSearchParams({action: 'like', room: roomNo, id, liked})});
             await syncLikes();
         } catch (error) {
             window.parent.showNotice('未能更新点赞状态，请稍后重试。');
@@ -175,6 +182,9 @@
                     if (follow) root.scrollTop = root.scrollHeight;
                 }
                 more = page.dataset.newer === 'true';
+                if (!more && page.dataset.latest && Number(page.dataset.latest) > Number(cursor)) {
+                    cursor = page.dataset.latest;
+                }
                 if (!more && (received || likeVersion !== page.dataset.version)) await syncLikes();
             } while (more);
             failed = false;

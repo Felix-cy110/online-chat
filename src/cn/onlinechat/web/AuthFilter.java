@@ -17,7 +17,7 @@ import java.io.IOException;
 
 @WebFilter(urlPatterns = {"/loginForm.jsp", "/loginAction", "/registerForm.jsp", "/registerAction",
         "/chatForm.jsp", "/msgs.jsp", "/chatAction", "/logoutAction", "/attachment",
-        "/profileForm", "/profileAction", "/profileCard"})
+        "/profileForm", "/profileAction", "/profileCard", "/roomAction", "/roomsSidebar"})
 public class AuthFilter implements Filter {
     @Override public void init(FilterConfig filterConfig) { }
 
@@ -34,7 +34,8 @@ public class AuthFilter implements Filter {
             return;
         }
         if (customer == null) {
-            if ("/attachment".equals(path) || "/profileCard".equals(path)) {
+            if ("/attachment".equals(path) || "/profileCard".equals(path) || "/roomsSidebar".equals(path)
+                    || ("/roomAction".equals(path) && "1".equals(httpRequest.getHeader("X-Chat-Action")))) {
                 httpResponse.sendError(HttpServletResponse.SC_UNAUTHORIZED);
                 return;
             }

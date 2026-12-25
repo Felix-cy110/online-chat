@@ -1,6 +1,8 @@
 package cn.onlinechat.web;
 
 import cn.onlinechat.model.ChatMessage;
+import cn.onlinechat.model.Customer;
+import cn.onlinechat.model.Room;
 import cn.onlinechat.service.ChatRoom;
 
 import javax.servlet.ServletException;
@@ -8,7 +10,9 @@ import javax.servlet.annotation.WebServlet;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import javax.servlet.http.HttpSession;
 import java.io.IOException;
+import java.net.URLEncoder;
 import java.sql.SQLException;
 
 @WebServlet("/chatAction")
@@ -17,13 +21,22 @@ public class ChatServlet extends HttpServlet {
     protected void doPost(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
         request.setCharacterEncoding("UTF-8");
         ChatRoom room = (ChatRoom) getServletContext().getAttribute(AppContextListener.CHAT_ROOM);
-        String sessionId = request.getSession(false).getId();
-        if ("like".equals(request.getParameter("action"))) {
+        HttpSession session = request.getSession(false);
+        String sessionId = session.getId();
+        Customer viewer = (Customer) session.getAttribute("customer");
+        String action = request.getParameter("action");
+        String roomNo = ChatRoom.normalizeRoomNo(request.getParameter("room"));
+        String homeUrl = request.getContextPath() + "/chatForm.jsp";
+        if ("like".equals(action)) {
             String liked = request.getParameter("liked");
             try {
                 if (!"true".equals(liked) && !"false".equals(liked)) throw new IllegalArgumentException();
-                room.setLike(sessionId, Integer.parseInt(request.getParameter("id")), Boolean.parseBoolean(liked));
+                room.setLike(sessionId, roomNo, Integer.parseInt(request.getParameter("id")), Boolean.parseBoolean(liked));
                 response.setStatus(HttpServletResponse.SC_NO_CONTENT);
+            } catch (ChatRoom.RoomAccessException denied) {
+                session.setAttribute("roomNotice", denied.access.message);
+                response.setHeader("X-Room-Redirect", homeUrl);
+                response.sendError(denied.access.httpStatus);
             } catch (IllegalArgumentException invalid) {
                 response.sendError(HttpServletResponse.SC_BAD_REQUEST);
             } catch (SQLException failure) {
@@ -40,13 +53,22 @@ public class ChatServlet extends HttpServlet {
                 try {
                     String target = request.getParameter("replyTo");
                     ChatMessage.Quote quote = target == null || target.isEmpty()
-                            ? null : room.quote(Integer.parseInt(target));
+                            ? null : room.quote(roomNo, viewer.getAccount(), Integer.parseInt(target));
                     request.setAttribute("quote", quote);
-                    room.post(sessionId, text, quote, null);
-                    if ("text".equals(request.getParameter("action"))) {
+                    room.post(sessionId, roomNo, text, quote, null);
+                    if ("text".equals(action)) {
                         response.setStatus(HttpServletResponse.SC_NO_CONTENT);
                         return;
                     }
+                } catch (ChatRoom.RoomAccessException denied) {
+                    session.setAttribute("roomNotice", denied.access.message);
+                    if ("text".equals(action)) {
+                        response.setHeader("X-Room-Redirect", homeUrl);
+                        response.sendError(denied.access.httpStatus);
+                    } else {
+                        response.sendRedirect(homeUrl);
+                    }
+                    return;
                 } catch (IllegalArgumentException invalid) {
                     request.setAttribute("error", "找不到要回复的消息，请重新选择。");
                 } catch (SQLException failure) {
@@ -55,11 +77,16 @@ public class ChatServlet extends HttpServlet {
                 }
                 if (request.getAttribute("error") != null) {
                     request.setAttribute("draft", text);
-                    request.getRequestDispatcher("/chatForm.jsp").forward(request, response);
+                    String forwardUrl = Room.PUBLIC_NO.equals(roomNo)
+                            ? "/chatForm.jsp"
+                            : "/chatForm.jsp?room=" + URLEncoder.encode(roomNo, "UTF-8");
+                    request.getRequestDispatcher(forwardUrl).forward(request, response);
                     return;
                 }
             }
         }
-        response.sendRedirect(request.getContextPath() + "/chatForm.jsp");
+        response.sendRedirect(Room.PUBLIC_NO.equals(roomNo)
+                ? homeUrl
+                : homeUrl + "?room=" + URLEncoder.encode(roomNo, "UTF-8"));
     }
 }

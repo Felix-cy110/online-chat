@@ -1,12 +1,44 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ page import="cn.onlinechat.model.ChatMessage,cn.onlinechat.model.Customer,cn.onlinechat.service.ChatRoom,cn.onlinechat.web.AppContextListener,java.time.ZoneId,java.time.format.DateTimeFormatter,java.util.List" %>
+<%@ page import="cn.onlinechat.model.ChatMessage,cn.onlinechat.model.Customer,cn.onlinechat.model.Room,cn.onlinechat.model.RoomRequest,cn.onlinechat.service.ChatRoom,cn.onlinechat.web.AppContextListener,java.time.ZoneId,java.time.format.DateTimeFormatter,java.util.List" %>
 <%@ include file="/WEB-INF/html.jspf" %>
 <%@ include file="/WEB-INF/avatar.jspf" %>
 <%@ page import="cn.onlinechat.dao.MemberDirectory,cn.onlinechat.service.MessagePager,java.util.regex.Pattern,java.util.Map,java.util.StringJoiner" %>
 <%
     response.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
-    if ("members".equals(request.getParameter("view"))) {
-        List<Customer> members = MemberDirectory.list((String) application.getAttribute(AppContextListener.DATABASE_PATH));
+    String view = request.getParameter("view");
+    String before = request.getParameter("before");
+    String after = request.getParameter("after");
+    boolean usersView = "users".equals(view);
+    boolean fragment = !usersView && (before != null || after != null);
+    ChatRoom room = (ChatRoom) application.getAttribute(AppContextListener.CHAT_ROOM);
+    Customer viewer = (Customer) session.getAttribute("customer");
+    String roomNo = ChatRoom.normalizeRoomNo(request.getParameter("room"));
+    ChatRoom.AccessResult access = room.checkAccess(roomNo, viewer.getAccount());
+    if (!access.allowed) {
+        session.setAttribute("roomNotice", access.message);
+        String homeUrl = request.getContextPath() + "/chatForm.jsp";
+        if ("members".equals(view) || "likes".equals(view) || fragment) {
+            response.setHeader("X-Room-Redirect", homeUrl);
+            response.sendError(access.httpStatus);
+            return;
+        }
+%>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><title>正在返回聊天室</title></head>
+<body>
+<script>window.top.location.replace('<%= escape(homeUrl) %>');</script>
+<noscript><a href="<%= escape(homeUrl) %>" target="_top">返回公共聊天室</a></noscript>
+</body>
+</html>
+<%
+        return;
+    }
+    Room currentRoom = access.room;
+    if ("members".equals(view)) {
+        List<Customer> members = currentRoom.isPublic()
+                ? MemberDirectory.list((String) application.getAttribute(AppContextListener.DATABASE_PATH))
+                : room.getRoomMembers(roomNo);
 %>
 <div role="option" data-name="全体成员">全体成员</div>
 <%      for (Customer member : members) { %>
@@ -16,9 +48,7 @@
 <%      }
         return;
     }
-    ChatRoom room = (ChatRoom) application.getAttribute(AppContextListener.CHAT_ROOM);
-    Customer viewer = (Customer) session.getAttribute("customer");
-    if ("likes".equals(request.getParameter("view"))) {
+    if ("likes".equals(view)) {
         int first, last;
         try {
             first = Integer.parseInt(request.getParameter("first"));
@@ -29,8 +59,8 @@
             return;
         }
 %>
-<section id="likes" data-version="<%= room.getLikeVersion() %>">
-    <% for (Map.Entry<Integer, List<Customer>> entry : room.likes(first, last).entrySet()) {
+<section id="likes" data-version="<%= room.getLikeVersion(roomNo) %>">
+    <% for (Map.Entry<Integer, List<Customer>> entry : room.likes(roomNo, first, last).entrySet()) {
         StringJoiner names = new StringJoiner("、");
         boolean liked = false;
         for (Customer member : entry.getValue()) {
@@ -43,24 +73,21 @@
 </section>
 <%      return;
     }
-    boolean usersView = "users".equals(request.getParameter("view"));
     if (usersView) response.setHeader("Refresh", "10");
-    String before = request.getParameter("before");
-    String after = request.getParameter("after");
-    boolean fragment = !usersView && (before != null || after != null);
     if (!fragment) {
 %>
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=profile1">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=rooms1">
     <title>聊天信息</title>
 </head>
 <body class="frame-page <%= usersView ? "members-view" : "messages-view" %>">
 <% }
    if (usersView) {
-    List<Customer> users = room.getOnlineUsers(); %>
+    if (currentRoom.isPublic()) {
+        List<Customer> users = room.getOnlineUsers(); %>
 <section id="users" aria-label="在线用户">
     <h2 class="user-total">在线成员 <span><%= users.size() %></span></h2>
     <% for (Customer user : users) { %>
@@ -73,11 +100,66 @@
     </div>
     <% } %>
 </section>
-<% } else { %>
+<%  } else {
+        boolean isOwner = currentRoom.isOwner(viewer.getAccount());
+        List<RoomRequest> pending = isOwner ? room.listPendingRequestsForRoom(roomNo, viewer.getAccount()) : java.util.Collections.emptyList();
+        List<Customer> onlineMembers = room.getOnlineRoomMembers(roomNo);
+        List<Customer> offlineMembers = room.getOfflineRoomMembers(roomNo); %>
+<section id="users" aria-label="房间成员">
+    <% if (isOwner && !pending.isEmpty()) { %>
+    <div class="pending-section">
+        <h2 class="user-total pending-total">入房申请 <span><%= pending.size() %></span></h2>
+        <% for (RoomRequest req : pending) {
+            Customer applicant = new Customer(req.account, req.name); %>
+        <div class="pending-request">
+            <%= profileTrigger(applicant) %>
+            <span class="member-info">
+                <strong><%= escape(req.name) %></strong>
+                <small><%= escape(req.account) %></small>
+            </span>
+            <div class="request-actions">
+                <button type="button" class="req-approve room-member-action" data-action="approve" data-account="<%= escape(req.account) %>" data-name="<%= escape(req.name) %>">同意</button>
+                <button type="button" class="req-reject room-member-action" data-action="reject" data-account="<%= escape(req.account) %>" data-name="<%= escape(req.name) %>">拒绝</button>
+            </div>
+        </div>
+        <% } %>
+    </div>
+    <% } %>
+    <h2 class="user-total">在线成员 <span><%= onlineMembers.size() %></span></h2>
+    <% for (Customer user : onlineMembers) {
+        boolean memberIsOwner = currentRoom.isOwner(user.getAccount()); %>
+    <div class="online-user">
+        <%= profileTrigger(user) %>
+        <span class="member-info">
+            <button type="button" class="mention-user" data-name="<%= escape(user.getName()) %>" title="点击 @ 该成员"><%= escape(user.getName()) %></button><% if (memberIsOwner) { %><em class="tag-owner">房主</em><% } %><% if (viewer.getAccount().equals(user.getAccount())) { %><em>我</em><% } %>
+            <% if (!user.getName().equals(user.getAccount())) { %><small><%= escape(user.getAccount()) %></small><% } %>
+        </span>
+        <% if (isOwner && !memberIsOwner) { %>
+        <button type="button" class="kick-btn room-member-action" data-action="kick" data-account="<%= escape(user.getAccount()) %>" data-name="<%= escape(user.getName()) %>">踢出</button>
+        <% } %>
+    </div>
+    <% } %>
+    <% if (!offlineMembers.isEmpty()) { %>
+    <h2 class="user-total offline-total">离线成员 <span><%= offlineMembers.size() %></span></h2>
+    <% for (Customer user : offlineMembers) {
+        boolean memberIsOwner = currentRoom.isOwner(user.getAccount()); %>
+    <div class="online-user offline-user">
+        <%= profileTrigger(user) %>
+        <span class="member-info">
+            <button type="button" class="mention-user" data-name="<%= escape(user.getName()) %>" title="点击 @ 该成员"><%= escape(user.getName()) %></button><% if (memberIsOwner) { %><em class="tag-owner">房主</em><% } %>
+            <% if (!user.getName().equals(user.getAccount())) { %><small><%= escape(user.getAccount()) %></small><% } %>
+        </span>
+        <% if (isOwner && !memberIsOwner) { %>
+        <button type="button" class="kick-btn room-member-action" data-action="kick" data-account="<%= escape(user.getAccount()) %>" data-name="<%= escape(user.getName()) %>">踢出</button>
+        <% } %>
+    </div>
+    <% } } %>
+</section>
+<% } } else { %>
 <%
     MessagePager.Page batch;
     try {
-        batch = room.read(before, after);
+        batch = room.read(roomNo, viewer.getAccount(), before, after);
     } catch (IllegalArgumentException invalidCursor) {
         response.sendError(400, "无效的消息游标");
         return;
@@ -89,8 +171,8 @@
 <% if (!fragment) { %>
 <button type="button" id="older" class="history-control" <%= batch.hasOlder ? "" : "hidden" %>>向上滚动或点击加载更早消息</button>
 <% } %>
-<section id="messages" aria-label="聊天消息" data-older="<%= batch.hasOlder %>" data-newer="<%= batch.hasNewer %>"
-         data-version="<%= room.getLikeVersion() %>">
+<section id="messages" aria-label="聊天消息" data-room="<%= escape(roomNo) %>" data-older="<%= batch.hasOlder %>"
+         data-newer="<%= batch.hasNewer %>" data-latest="<%= batch.latestId %>" data-version="<%= room.getLikeVersion(roomNo) %>">
     <% if (!fragment && batch.messages.isEmpty()) { %><p class="empty-state">暂无聊天消息</p><% } %>
     <% for (ChatMessage message : batch.messages) {
         String time = timeFormat.format(message.getSentAt());
@@ -148,7 +230,7 @@
 </section>
 <% if (fragment) return; %>
 <button type="button" id="latest" class="history-control" hidden></button>
-<script src="${pageContext.request.contextPath}/assets/history.js?v=files1"></script>
+<script src="${pageContext.request.contextPath}/assets/history.js?v=rooms1"></script>
 <% } %>
 <script>
     document.addEventListener('click', function (event) {
@@ -156,6 +238,10 @@
         if (image && window.parent.viewImage) window.parent.viewImage(image.dataset.url, image.querySelector('img').alt);
         const user = event.target.closest('.mention-user');
         if (user && window.parent.addMention) window.parent.addMention(user.dataset.name);
+        const roomAction = event.target.closest('.room-member-action');
+        if (roomAction && window.parent.handleRoomMemberAction) {
+            window.parent.handleRoomMemberAction(roomAction.dataset.action, roomAction.dataset.account, roomAction.dataset.name);
+        }
     });
     ['dragover', 'drop'].forEach(function (type) {
         document.addEventListener(type, function (event) {

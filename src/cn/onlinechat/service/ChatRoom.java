@@ -1,30 +1,141 @@
 package cn.onlinechat.service;
 
 import cn.onlinechat.dao.MessageDao;
+import cn.onlinechat.dao.RoomDao;
 import cn.onlinechat.model.Attachment;
 import cn.onlinechat.model.ChatMessage;
 import cn.onlinechat.model.Customer;
+import cn.onlinechat.model.Room;
+import cn.onlinechat.model.RoomRequest;
 
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 public class ChatRoom {
-    private final MessageDao dao;
+    private final MessageDao messageDao;
+    private final RoomDao roomDao;
     private final MessagePager pager;
-    private int lastId;
-    private long likeVersion;
+    private int globalLastId;
     private final Map<String, Customer> online = new LinkedHashMap<String, Customer>();
-    private final List<ChatMessage> notices = new ArrayList<>();
+    private final Map<String, RoomState> roomStates = new HashMap<String, RoomState>();
 
-    public ChatRoom(MessageDao dao) throws SQLException {
-        this.dao = dao;
-        this.pager = new MessagePager(dao);
-        this.lastId = dao.latestId();
+    private static final class RoomState {
+        int lastId;
+        long likeVersion;
+        final List<ChatMessage> notices = new ArrayList<>();
+
+        RoomState(int lastId) {
+            this.lastId = lastId;
+        }
+    }
+
+    public static final class AccessResult {
+        public final boolean allowed;
+        public final Room room;
+        public final int httpStatus;
+        public final String code;
+        public final String message;
+
+        private AccessResult(boolean allowed, Room room, int httpStatus, String code, String message) {
+            this.allowed = allowed;
+            this.room = room;
+            this.httpStatus = httpStatus;
+            this.code = code;
+            this.message = message;
+        }
+
+        static AccessResult allow(Room room) {
+            return new AccessResult(true, room, 200, "ok", "");
+        }
+
+        static AccessResult deny(Room room, int status, String code, String message) {
+            return new AccessResult(false, room, status, code, message);
+        }
+    }
+
+    public static final class RoomAccessException extends RuntimeException {
+        public final AccessResult access;
+
+        public RoomAccessException(AccessResult access) {
+            super(access.message);
+            this.access = access;
+        }
+    }
+
+    public ChatRoom(MessageDao messageDao, RoomDao roomDao) throws SQLException {
+        this.messageDao = messageDao;
+        this.roomDao = roomDao;
+        this.pager = new MessagePager(messageDao);
+        this.globalLastId = messageDao.latestId();
+        this.roomStates.put(Room.PUBLIC_NO, new RoomState(messageDao.latestId(Room.PUBLIC_NO)));
+    }
+
+    public static String normalizeRoomNo(String roomNo) {
+        if (roomNo == null) return Room.PUBLIC_NO;
+        String trimmed = roomNo.trim();
+        return trimmed.isEmpty() ? Room.PUBLIC_NO : trimmed;
+    }
+
+    private RoomState state(String roomNo) throws SQLException {
+        RoomState existing = roomStates.get(roomNo);
+        if (existing == null) {
+            existing = new RoomState(messageDao.latestId(roomNo));
+            roomStates.put(roomNo, existing);
+        }
+        return existing;
+    }
+
+    public synchronized AccessResult checkAccess(String rawRoomNo, String account) throws SQLException {
+        String roomNo = normalizeRoomNo(rawRoomNo);
+        if (Room.PUBLIC_NO.equals(roomNo)) return AccessResult.allow(Room.publicRoom());
+        Room room = roomDao.findRoom(roomNo);
+        if (room == null) {
+            return AccessResult.deny(null, 404, "not_found", "该房间不存在。");
+        }
+        if (!room.isActive()) {
+            return AccessResult.deny(room, 410, "closed", "房间「" + room.name + "」已被房主注销。");
+        }
+        if (roomDao.isMember(roomNo, account)) {
+            return AccessResult.allow(room);
+        }
+        String status = roomDao.requestStatus(roomNo, account);
+        if (RoomRequest.STATUS_KICKED.equals(status)) {
+            return AccessResult.deny(room, 403, "kicked", "您已被房主移出房间「" + room.name + "」。");
+        }
+        if (RoomRequest.STATUS_PENDING.equals(status)) {
+            return AccessResult.deny(room, 403, "pending", "您对房间「" + room.name + "」的加入申请正在等待房主同意。");
+        }
+        return AccessResult.deny(room, 403, "denied", "您尚未加入房间「" + room.name + "」，请先申请加入。");
+    }
+
+    public synchronized Room requireAccess(String rawRoomNo, String account) throws SQLException {
+        AccessResult result = checkAccess(rawRoomNo, account);
+        if (!result.allowed) throw new RoomAccessException(result);
+        return result.room;
+    }
+
+    private synchronized Room requireOwner(String rawRoomNo, String account) throws SQLException {
+        String roomNo = normalizeRoomNo(rawRoomNo);
+        if (Room.PUBLIC_NO.equals(roomNo)) {
+            throw new RoomAccessException(AccessResult.deny(Room.publicRoom(), 403, "not_owner", "公共聊天室不支持该操作。"));
+        }
+        Room room = roomDao.findRoom(roomNo);
+        if (room == null) {
+            throw new RoomAccessException(AccessResult.deny(null, 404, "not_found", "该房间不存在。"));
+        }
+        if (!room.isActive()) {
+            throw new RoomAccessException(AccessResult.deny(room, 410, "closed", "房间「" + room.name + "」已被房主注销。"));
+        }
+        if (!room.isOwner(account)) {
+            throw new RoomAccessException(AccessResult.deny(room, 403, "not_owner", "仅房主可以执行该操作。"));
+        }
+        return room;
     }
 
     public synchronized boolean join(String sessionId, Customer customer) {
@@ -33,23 +144,46 @@ public class ChatRoom {
             if (existing.getAccount().equals(customer.getAccount())) return false;
         }
         online.put(sessionId, customer);
-        addSystem(customer.getName() + " 上线了");
+        addSystemSafe(Room.PUBLIC_NO, customer.getName() + " 上线了");
+        emitPresenceToUserRooms(customer.getAccount(), customer.getName() + " 上线了");
         return true;
     }
 
     public synchronized void leave(String sessionId) {
         Customer customer = online.remove(sessionId);
-        if (customer != null) addSystem(customer.getName() + " 下线了");
+        if (customer != null) {
+            addSystemSafe(Room.PUBLIC_NO, customer.getName() + " 下线了");
+            emitPresenceToUserRooms(customer.getAccount(), customer.getName() + " 下线了");
+        }
     }
 
-    public synchronized void post(String sessionId, String text, ChatMessage.Quote quote, Attachment attachment) throws SQLException {
-        // 消息与提示共用递增游标；只有 Access 写入成功才发布新消息。
-        dao.insert(new ChatMessage(lastId + 1, member(sessionId), text, Instant.now(), quote, attachment));
-        lastId++;
+    private void emitPresenceToUserRooms(String account, String text) {
+        try {
+            for (String roomNo : roomDao.listUserRoomNos(account)) {
+                addSystem(roomNo, text);
+            }
+        } catch (SQLException ignored) {
+            // 上下线提示为临时状态，不阻断登录或退出。
+        }
     }
 
-    public Attachment attachment(int id) throws SQLException {
-        return dao.attachment(id);
+    public synchronized void post(String sessionId, String rawRoomNo, String text,
+                                  ChatMessage.Quote quote, Attachment attachment) throws SQLException {
+        String roomNo = normalizeRoomNo(rawRoomNo);
+        Customer sender = member(sessionId);
+        requireAccess(roomNo, sender.getAccount());
+        // 全局递增消息编号；只有 Access 写入成功才推进游标。
+        int nextId = globalLastId + 1;
+        messageDao.insert(roomNo, new ChatMessage(nextId, sender, text, Instant.now(), quote, attachment));
+        globalLastId = nextId;
+        state(roomNo).lastId = nextId;
+    }
+
+    public synchronized Attachment attachment(int id, String account) throws SQLException {
+        MessageDao.RoomAttachment found = messageDao.attachmentWithRoom(id);
+        if (found == null) return null;
+        requireAccess(found.roomNo, account);
+        return found.attachment;
     }
 
     private Customer member(String sessionId) {
@@ -61,40 +195,199 @@ public class ChatRoom {
     public synchronized void updateProfile(String sessionId, Customer customer) {
         Customer existing = member(sessionId);
         if (!existing.getAccount().equals(customer.getAccount())) throw new IllegalStateException("用户不匹配");
-        if (!existing.getName().equals(customer.getName())) likeVersion++;
+        if (!existing.getName().equals(customer.getName())) {
+            for (RoomState s : roomStates.values()) s.likeVersion++;
+        }
         online.put(sessionId, customer);
     }
 
-    public ChatMessage.Quote quote(int id) throws SQLException {
-        return dao.quote(id);
+    public synchronized ChatMessage.Quote quote(String rawRoomNo, String account, int id) throws SQLException {
+        String roomNo = normalizeRoomNo(rawRoomNo);
+        requireAccess(roomNo, account);
+        return messageDao.quote(roomNo, id);
     }
 
-    public synchronized void setLike(String sessionId, int id, boolean liked) throws SQLException {
-        if (dao.setLike(id, member(sessionId), liked)) likeVersion++;
+    public synchronized void setLike(String sessionId, String rawRoomNo, int id, boolean liked) throws SQLException {
+        String roomNo = normalizeRoomNo(rawRoomNo);
+        Customer viewer = member(sessionId);
+        requireAccess(roomNo, viewer.getAccount());
+        if (messageDao.setLike(roomNo, id, viewer, liked)) state(roomNo).likeVersion++;
     }
 
-    public synchronized long getLikeVersion() { return likeVersion; }
-
-    public synchronized Map<Integer, List<Customer>> likes(int first, int last) throws SQLException {
-        return dao.likes(first, last);
+    public synchronized long getLikeVersion(String rawRoomNo) throws SQLException {
+        return state(normalizeRoomNo(rawRoomNo)).likeVersion;
     }
 
-    public synchronized MessagePager.Page read(String before, String after) throws SQLException {
-        expireNotices();
-        return pager.read(before, after, lastId, notices);
+    public synchronized Map<Integer, List<Customer>> likes(String rawRoomNo, int first, int last) throws SQLException {
+        return messageDao.likes(normalizeRoomNo(rawRoomNo), first, last);
+    }
+
+    public synchronized MessagePager.Page read(String rawRoomNo, String account, String before, String after) throws SQLException {
+        String roomNo = normalizeRoomNo(rawRoomNo);
+        requireAccess(roomNo, account);
+        RoomState s = state(roomNo);
+        expireNotices(s);
+        return pager.read(roomNo, before, after, s.lastId, s.notices);
     }
 
     public synchronized List<Customer> getOnlineUsers() {
         return Collections.unmodifiableList(new ArrayList<Customer>(online.values()));
     }
 
-    private void addSystem(String text) {
-        expireNotices();
-        notices.add(new ChatMessage(++lastId, null, text, Instant.now()));
+    public synchronized boolean isAccountOnline(String account) {
+        for (Customer user : online.values()) {
+            if (user.getAccount().equals(account)) return true;
+        }
+        return false;
     }
 
-    private void expireNotices() {
+    public synchronized List<Customer> getRoomMembers(String rawRoomNo) throws SQLException {
+        String roomNo = normalizeRoomNo(rawRoomNo);
+        if (Room.PUBLIC_NO.equals(roomNo)) return getOnlineUsers();
+        Room room = roomDao.findRoom(roomNo);
+        List<Customer> members = roomDao.listRoomMembers(roomNo);
+        if (room != null && !room.isPublic()) {
+            List<Customer> ordered = new ArrayList<>(members.size());
+            for (Customer m : members) {
+                if (room.isOwner(m.getAccount())) ordered.add(m);
+            }
+            for (Customer m : members) {
+                if (!room.isOwner(m.getAccount())) ordered.add(m);
+            }
+            return Collections.unmodifiableList(ordered);
+        }
+        return Collections.unmodifiableList(members);
+    }
+
+    public synchronized List<Customer> getOnlineRoomMembers(String rawRoomNo) throws SQLException {
+        List<Customer> result = new ArrayList<>();
+        for (Customer m : getRoomMembers(rawRoomNo)) {
+            if (isAccountOnline(m.getAccount())) result.add(m);
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    public synchronized List<Customer> getOfflineRoomMembers(String rawRoomNo) throws SQLException {
+        List<Customer> result = new ArrayList<>();
+        for (Customer m : getRoomMembers(rawRoomNo)) {
+            if (!isAccountOnline(m.getAccount())) result.add(m);
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    public synchronized Room createRoom(String sessionId, String requestedNo, String name) throws SQLException {
+        Customer owner = member(sessionId);
+        Room created = roomDao.createRoom(requestedNo, name, owner);
+        addSystem(created.roomNo, owner.getName() + " 创建了房间");
+        return created;
+    }
+
+    public synchronized RoomDao.ApplyResult applyToJoin(String sessionId, String roomNo) throws SQLException {
+        Customer applicant = member(sessionId);
+        String trimmed = roomNo == null ? "" : roomNo.trim();
+        if (trimmed.isEmpty()) {
+            return new RoomDao.ApplyResult(RoomDao.ApplyResult.Outcome.NOT_FOUND, null);
+        }
+        if (Room.PUBLIC_NO.equalsIgnoreCase(trimmed)) {
+            return new RoomDao.ApplyResult(RoomDao.ApplyResult.Outcome.ALREADY_MEMBER, Room.publicRoom());
+        }
+        return roomDao.applyToJoin(trimmed, applicant);
+    }
+
+    public synchronized boolean cancelOrDismissRequest(String sessionId, String roomNo) throws SQLException {
+        Customer customer = member(sessionId);
+        return roomDao.cancelOrDismissRequest(normalizeRoomNo(roomNo), customer.getAccount());
+    }
+
+    public synchronized Customer approveRequest(String sessionId, String rawRoomNo, String targetAccount) throws SQLException {
+        Customer owner = member(sessionId);
+        Room room = requireOwner(rawRoomNo, owner.getAccount());
+        Customer approved = roomDao.approveRequest(room.roomNo, owner.getAccount(), targetAccount);
+        if (approved != null) {
+            addSystem(room.roomNo, approved.getName() + " 加入了房间");
+        }
+        return approved;
+    }
+
+    public synchronized boolean rejectRequest(String sessionId, String rawRoomNo, String targetAccount) throws SQLException {
+        Customer owner = member(sessionId);
+        Room room = requireOwner(rawRoomNo, owner.getAccount());
+        return roomDao.rejectRequest(room.roomNo, owner.getAccount(), targetAccount);
+    }
+
+    public synchronized Customer kickMember(String sessionId, String rawRoomNo, String targetAccount) throws SQLException {
+        Customer owner = member(sessionId);
+        Room room = requireOwner(rawRoomNo, owner.getAccount());
+        Customer kicked = roomDao.kickMember(room.roomNo, owner.getAccount(), targetAccount);
+        if (kicked != null) {
+            addSystem(room.roomNo, kicked.getName() + " 已被房主移出房间");
+        }
+        return kicked;
+    }
+
+    public synchronized boolean leaveRoom(String sessionId, String rawRoomNo) throws SQLException {
+        Customer user = member(sessionId);
+        String roomNo = normalizeRoomNo(rawRoomNo);
+        requireAccess(roomNo, user.getAccount());
+        if (Room.PUBLIC_NO.equals(roomNo)) {
+            throw new IllegalArgumentException("公共聊天室不能退出。");
+        }
+        boolean removed = roomDao.leaveRoom(roomNo, user.getAccount());
+        if (removed) {
+            addSystem(roomNo, user.getName() + " 退出了房间");
+        }
+        return removed;
+    }
+
+    public synchronized Room dissolveRoom(String sessionId, String rawRoomNo, AttachmentStore store) throws SQLException {
+        Customer owner = member(sessionId);
+        Room room = requireOwner(rawRoomNo, owner.getAccount());
+        List<Attachment> attachments = roomDao.dissolveRoom(room.roomNo, owner.getAccount());
+        roomStates.remove(room.roomNo);
+        if (store != null) {
+            for (Attachment file : attachments) store.deleteQuietly(file);
+        }
+        return room;
+    }
+
+    public List<Room> listUserRooms(String account) throws SQLException {
+        return roomDao.listUserRooms(account);
+    }
+
+    public Map<String, Integer> pendingRequestCountsForOwner(String account) throws SQLException {
+        return roomDao.pendingRequestCountsForOwner(account);
+    }
+
+    public synchronized List<RoomRequest> listPendingRequestsForRoom(String rawRoomNo, String viewerAccount) throws SQLException {
+        String roomNo = normalizeRoomNo(rawRoomNo);
+        if (Room.PUBLIC_NO.equals(roomNo)) return Collections.emptyList();
+        Room room = roomDao.findRoom(roomNo);
+        if (room == null || !room.isActive() || !room.isOwner(viewerAccount)) return Collections.emptyList();
+        return roomDao.listPendingRequestsForRoom(roomNo);
+    }
+
+    public List<RoomRequest> listUserApplications(String account) throws SQLException {
+        return roomDao.listUserApplications(account);
+    }
+
+    private void addSystemSafe(String roomNo, String text) {
+        try {
+            addSystem(roomNo, text);
+        } catch (SQLException ignored) {
+            // 不阻断会话状态更新。
+        }
+    }
+
+    private void addSystem(String roomNo, String text) throws SQLException {
+        RoomState s = state(roomNo);
+        expireNotices(s);
+        int id = ++globalLastId;
+        s.lastId = id;
+        s.notices.add(new ChatMessage(id, null, text, Instant.now()));
+    }
+
+    private void expireNotices(RoomState s) {
         Instant cutoff = Instant.now().minusSeconds(60);
-        notices.removeIf(notice -> notice.getSentAt().isBefore(cutoff));
+        s.notices.removeIf(notice -> notice.getSentAt().isBefore(cutoff));
     }
 }
