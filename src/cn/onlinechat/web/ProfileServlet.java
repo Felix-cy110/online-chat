@@ -12,6 +12,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.sql.SQLException;
+import java.time.Instant;
 
 @WebServlet(urlPatterns = {"/profileForm", "/profileAction", "/profileCard"})
 public class ProfileServlet extends HttpServlet {
@@ -116,6 +117,16 @@ public class ProfileServlet extends HttpServlet {
         Customer updated = new Customer(old.getAccount(), name);
         request.getSession(false).setAttribute("customer", updated);
         room.updateProfile(request.getSession(false).getId(), updated);
+        if (!newPassword.isEmpty()) {
+            try {
+                String token = dao.issueLoginToken(old.getAccount(),
+                        Instant.now().plusSeconds(LoginCookies.MAX_AGE_SECONDS));
+                room.updateToken(request.getSession(false).getId(), token);
+                LoginCookies.write(request, response, token);
+            } catch (SQLException failure) {
+                getServletContext().log("刷新登录凭证失败", failure);
+            }
+        }
         request.getSession(false).setAttribute("profileNotice", newPassword.isEmpty() ? "个人资料已保存。" : "个人资料和密码已更新。");
         response.sendRedirect(request.getContextPath() + "/profileForm");
     }

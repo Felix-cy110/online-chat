@@ -11,6 +11,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
 import java.io.IOException;
+import java.time.Instant;
 
 @WebServlet("/loginAction")
 public class LoginServlet extends HttpServlet {
@@ -20,8 +21,8 @@ public class LoginServlet extends HttpServlet {
         String account = trim(request.getParameter("account"));
         String password = request.getParameter("password");
         try {
-            Customer customer = ((CustomerDao) getServletContext().getAttribute(AppContextListener.CUSTOMER_DAO))
-                    .authenticate(account, password == null ? "" : password);
+            CustomerDao customerDao = (CustomerDao) getServletContext().getAttribute(AppContextListener.CUSTOMER_DAO);
+            Customer customer = customerDao.authenticate(account, password == null ? "" : password);
             if (customer == null) {
                 request.setAttribute("error", "账号或密码不正确，请重试。");
                 request.getRequestDispatcher("/loginForm.jsp").forward(request, response);
@@ -36,6 +37,10 @@ public class LoginServlet extends HttpServlet {
                 request.getRequestDispatcher("/loginForm.jsp").forward(request, response);
                 return;
             }
+            String token = customerDao.issueLoginToken(customer.getAccount(),
+                    Instant.now().plusSeconds(LoginCookies.MAX_AGE_SECONDS));
+            room.updateToken(session.getId(), token);
+            LoginCookies.write(request, response, token);
             response.sendRedirect(request.getContextPath() + "/chatForm.jsp");
         } catch (Exception exception) {
             throw new ServletException("登录失败", exception);

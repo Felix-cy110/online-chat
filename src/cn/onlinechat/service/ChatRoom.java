@@ -27,7 +27,9 @@ public class ChatRoom {
     private final DmDao dmDao;
     private final MessagePager pager;
     private int globalLastId;
-    private final Map<String, Customer> online = new LinkedHashMap<String, Customer>();
+    private final Map<String, Customer> onlineByAccount = new LinkedHashMap<String, Customer>();
+    private final Map<String, String> sessionAccount = new HashMap<String, String>();
+    private final Map<String, String> accountToken = new HashMap<String, String>();
     private final Map<String, RoomState> roomStates = new HashMap<String, RoomState>();
 
     private static final class RoomState {
@@ -157,15 +159,42 @@ public class ChatRoom {
     }
 
     public synchronized boolean join(String sessionId, Customer customer) {
-        if (online.containsKey(sessionId)) return true;
-        for (Customer existing : online.values()) {
-            if (existing.getAccount().equals(customer.getAccount())) return false;
+        return join(sessionId, customer, null);
+    }
+
+    public synchronized boolean join(String sessionId, Customer customer, String token) {
+        if (sessionAccount.containsKey(sessionId)) return true;
+        String account = customer.getAccount();
+        if (onlineByAccount.containsKey(account)) return false;
+        onlineByAccount.put(account, customer);
+        sessionAccount.put(sessionId, account);
+        if (token != null && !token.isEmpty()) {
+            accountToken.put(account, token);
         }
-        online.put(sessionId, customer);
-        initMissingReadCursors(customer.getAccount());
+        initMissingReadCursors(account);
         addSystemSafe(Room.PUBLIC_NO, customer.getName() + " 上线了");
-        emitPresenceToUserRooms(customer.getAccount(), customer.getName() + " 上线了");
+        emitPresenceToUserRooms(account, customer.getName() + " 上线了");
         return true;
+    }
+
+    public synchronized boolean restoreByToken(String sessionId, Customer customer, String token) {
+        if (token == null || token.isEmpty()) return false;
+        String account = customer.getAccount();
+        if (onlineByAccount.containsKey(account)) {
+            if (token.equals(accountToken.get(account))) {
+                sessionAccount.put(sessionId, account);
+                return true;
+            }
+            return false;
+        }
+        return join(sessionId, customer, token);
+    }
+
+    public synchronized void updateToken(String sessionId, String newToken) {
+        String account = sessionAccount.get(sessionId);
+        if (account != null && newToken != null && !newToken.isEmpty()) {
+            accountToken.put(account, newToken);
+        }
     }
 
     private void initMissingReadCursors(String account) {
@@ -185,10 +214,24 @@ public class ChatRoom {
     }
 
     public synchronized void leave(String sessionId) {
-        Customer customer = online.remove(sessionId);
+        String account = sessionAccount.remove(sessionId);
+        if (account == null || sessionAccount.containsValue(account)) return;
+        removeOnlineAccount(account);
+    }
+
+    public synchronized void logout(String sessionId) {
+        String account = sessionAccount.remove(sessionId);
+        if (account == null) return;
+        sessionAccount.values().removeIf(account::equals);
+        removeOnlineAccount(account);
+    }
+
+    private void removeOnlineAccount(String account) {
+        Customer customer = onlineByAccount.remove(account);
+        accountToken.remove(account);
         if (customer != null) {
             addSystemSafe(Room.PUBLIC_NO, customer.getName() + " 下线了");
-            emitPresenceToUserRooms(customer.getAccount(), customer.getName() + " 下线了");
+            emitPresenceToUserRooms(account, customer.getName() + " 下线了");
         }
     }
 
@@ -230,7 +273,8 @@ public class ChatRoom {
     }
 
     private Customer member(String sessionId) {
-        Customer customer = online.get(sessionId);
+        String account = sessionAccount.get(sessionId);
+        Customer customer = account == null ? null : onlineByAccount.get(account);
         if (customer == null) throw new IllegalStateException("用户不在线");
         return customer;
     }
@@ -241,7 +285,7 @@ public class ChatRoom {
         if (!existing.getName().equals(customer.getName())) {
             for (RoomState s : roomStates.values()) s.likeVersion++;
         }
-        online.put(sessionId, customer);
+        onlineByAccount.put(customer.getAccount(), customer);
     }
 
     public synchronized ChatMessage.Quote quote(String rawRoomNo, String account, int id) throws SQLException {
@@ -309,22 +353,15 @@ public class ChatRoom {
     }
 
     public synchronized List<Customer> getOnlineUsers() {
-        return Collections.unmodifiableList(new ArrayList<Customer>(online.values()));
+        return Collections.unmodifiableList(new ArrayList<Customer>(onlineByAccount.values()));
     }
 
     public synchronized Set<String> getOnlineAccounts() {
-        Set<String> accounts = new HashSet<>();
-        for (Customer user : online.values()) {
-            accounts.add(user.getAccount());
-        }
-        return accounts;
+        return new HashSet<>(onlineByAccount.keySet());
     }
 
     public synchronized boolean isAccountOnline(String account) {
-        for (Customer user : online.values()) {
-            if (user.getAccount().equals(account)) return true;
-        }
-        return false;
+        return onlineByAccount.containsKey(account);
     }
 
     public synchronized DmConversation openDm(String sessionId, String targetAccount) throws SQLException {

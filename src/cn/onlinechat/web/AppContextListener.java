@@ -93,6 +93,9 @@ public class AppContextListener implements ServletContextListener {
                 createIfMissing(connection, "T_MESSAGE_DELETE", "CREATE TABLE T_MESSAGE_DELETE (MSG_ID LONG NOT NULL, "
                         + "ACCOUNT TEXT(40) NOT NULL, DELETED_AT DATETIME NOT NULL, "
                         + "CONSTRAINT PK_T_MESSAGE_DELETE PRIMARY KEY (MSG_ID, ACCOUNT))");
+                createIfMissing(connection, "T_LOGIN_TOKEN", "CREATE TABLE T_LOGIN_TOKEN (TOKEN TEXT(64) NOT NULL, "
+                        + "ACCOUNT TEXT(40) NOT NULL, EXPIRES_AT DATETIME NOT NULL, "
+                        + "CONSTRAINT PK_T_LOGIN_TOKEN PRIMARY KEY (TOKEN))");
                 insertDemoUserIfMissing(connection, "0001", "123456", "李方");
                 insertDemoUserIfMissing(connection, "0002", "123456", "王伟");
                 insertDemoUserIfMissing(connection, "chenyang", "123456", "陈阳");
@@ -101,10 +104,12 @@ public class AppContextListener implements ServletContextListener {
                 insertDemoUserIfMissing(connection, "wanghuijie", "123456", "王挥杰");
             }
             AttachmentStore store = new AttachmentStore(dataDirectory.toPath().resolve("uploads"));
+            CustomerDao customerDao = new CustomerDao(jdbcUrl);
+            customerDao.purgeExpiredTokens();
             RoomDao roomDao = new RoomDao(jdbcUrl);
             DmDao dmDao = new DmDao(jdbcUrl);
             context.setAttribute(DATABASE_PATH, databaseFile.getAbsolutePath());
-            context.setAttribute(CUSTOMER_DAO, new CustomerDao(jdbcUrl));
+            context.setAttribute(CUSTOMER_DAO, customerDao);
             context.setAttribute(ROOM_DAO, roomDao);
             context.setAttribute(ATTACHMENT_STORE, store);
             context.setAttribute(CHAT_ROOM, new ChatRoom(new MessageDao(jdbcUrl), roomDao, dmDao));

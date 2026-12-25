@@ -3,13 +3,18 @@ package cn.onlinechat.dao;
 import cn.onlinechat.model.Customer;
 import cn.onlinechat.model.Profile;
 
+import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.DriverManager;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Locale;
 
 public class CustomerDao {
+    private static final SecureRandom RANDOM = new SecureRandom();
     private final String jdbcUrl;
 
     public CustomerDao(String jdbcUrl) {
@@ -104,12 +109,103 @@ public class CustomerDao {
                     update.setString(5, account);
                     if (update.executeUpdate() != 1) throw new SQLException("个人资料未能保存");
                 }
+                if (changePassword) {
+                    try (PreparedStatement revoke = connection.prepareStatement(
+                            "DELETE FROM T_LOGIN_TOKEN WHERE ACCOUNT = ?")) {
+                        revoke.setString(1, account);
+                        revoke.executeUpdate();
+                    }
+                }
                 connection.commit();
                 return true;
             } catch (SQLException failure) {
                 connection.rollback();
                 throw failure;
             }
+        }
+    }
+
+    private String generateToken() {
+        byte[] bytes = new byte[32];
+        RANDOM.nextBytes(bytes);
+        StringBuilder sb = new StringBuilder(64);
+        for (byte b : bytes) {
+            sb.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+        }
+        return sb.toString();
+    }
+
+    public synchronized String issueLoginToken(String account, Instant expiresAt) throws SQLException {
+        try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
+            connection.setAutoCommit(false);
+            try {
+                try (PreparedStatement clear = connection.prepareStatement(
+                        "DELETE FROM T_LOGIN_TOKEN WHERE ACCOUNT = ?")) {
+                    clear.setString(1, account);
+                    clear.executeUpdate();
+                }
+                String token = generateToken();
+                try (PreparedStatement insert = connection.prepareStatement(
+                        "INSERT INTO T_LOGIN_TOKEN (TOKEN, ACCOUNT, EXPIRES_AT) VALUES (?, ?, ?)")) {
+                    insert.setString(1, token);
+                    insert.setString(2, account);
+                    insert.setTimestamp(3, Timestamp.from(expiresAt));
+                    if (insert.executeUpdate() != 1) throw new SQLException("登录凭证未写入 Access");
+                }
+                connection.commit();
+                return token;
+            } catch (SQLException | RuntimeException failure) {
+                connection.rollback();
+                throw failure;
+            }
+        }
+    }
+
+    public Customer findCustomerByToken(String token) throws SQLException {
+        if (token == null || !token.matches("[0-9a-f]{64}")) return null;
+        String sql = "SELECT c.ACCOUNT, c.CNAME, t.EXPIRES_AT FROM T_LOGIN_TOKEN t "
+                + "INNER JOIN T_CUSTOMER c ON t.ACCOUNT = c.ACCOUNT WHERE t.TOKEN = ?";
+        try (Connection connection = DriverManager.getConnection(jdbcUrl);
+             PreparedStatement query = connection.prepareStatement(sql)) {
+            query.setString(1, token);
+            try (ResultSet rows = query.executeQuery()) {
+                if (!rows.next()) return null;
+                Timestamp expires = rows.getTimestamp("EXPIRES_AT");
+                if (expires == null || expires.toInstant().isBefore(Instant.now())) {
+                    deleteLoginToken(token);
+                    return null;
+                }
+                return new Customer(rows.getString("ACCOUNT"), rows.getString("CNAME"));
+            }
+        }
+    }
+
+    public synchronized void deleteLoginToken(String token) throws SQLException {
+        if (token == null || token.isEmpty()) return;
+        try (Connection connection = DriverManager.getConnection(jdbcUrl);
+             PreparedStatement delete = connection.prepareStatement(
+                     "DELETE FROM T_LOGIN_TOKEN WHERE TOKEN = ?")) {
+            delete.setString(1, token);
+            delete.executeUpdate();
+        }
+    }
+
+    public synchronized void deleteTokensForAccount(String account) throws SQLException {
+        if (account == null || account.isEmpty()) return;
+        try (Connection connection = DriverManager.getConnection(jdbcUrl);
+             PreparedStatement delete = connection.prepareStatement(
+                     "DELETE FROM T_LOGIN_TOKEN WHERE ACCOUNT = ?")) {
+            delete.setString(1, account);
+            delete.executeUpdate();
+        }
+    }
+
+    public synchronized void purgeExpiredTokens() throws SQLException {
+        try (Connection connection = DriverManager.getConnection(jdbcUrl);
+             PreparedStatement delete = connection.prepareStatement(
+                     "DELETE FROM T_LOGIN_TOKEN WHERE EXPIRES_AT < ?")) {
+            delete.setTimestamp(1, Timestamp.from(Instant.now()));
+            delete.executeUpdate();
         }
     }
 }
