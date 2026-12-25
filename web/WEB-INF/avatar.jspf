@@ -4,13 +4,22 @@
         "#537f4c", "#7366ca", "#268695", "#b67927", "#5472a4", "#b65755"
     };
 
-    private String avatar(Customer user) {
+    private String defaultAvatar(Customer user) {
         String name = user.getName();
         int end = name.offsetByCodePoints(0, Math.min(2, name.codePointCount(0, name.length())));
         // 用账号作为随机种子，各视图与历次登录的头像颜色保持一致。
         int index = new java.util.Random(user.getAccount().hashCode()).nextInt(AVATAR_COLORS.length);
         return "<span class=\"avatar\" aria-hidden=\"true\" style=\"background-color:" + AVATAR_COLORS[index]
                 + "\">" + escape(name.substring(0, end)) + "</span>";
+    }
+
+    private String avatar(Customer user) {
+        cn.onlinechat.service.AvatarStore store = cn.onlinechat.service.AvatarStore.current();
+        String url = store == null ? null : store.avatarUrl(user.getAccount());
+        if (url != null) {
+            return "<span class=\"avatar avatar-custom\" aria-hidden=\"true\"><img src=\"" + escape(url) + "\" alt=\"\"></span>";
+        }
+        return defaultAvatar(user);
     }
 
     private String profileTrigger(Customer user) {

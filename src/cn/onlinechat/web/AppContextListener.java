@@ -5,6 +5,7 @@ import cn.onlinechat.dao.DmDao;
 import cn.onlinechat.dao.MessageDao;
 import cn.onlinechat.dao.RoomDao;
 import cn.onlinechat.service.AttachmentStore;
+import cn.onlinechat.service.AvatarStore;
 import cn.onlinechat.service.ChatRoom;
 import com.healthmarketscience.jackcess.Database;
 import com.healthmarketscience.jackcess.DatabaseBuilder;
@@ -27,6 +28,7 @@ public class AppContextListener implements ServletContextListener {
     public static final String CUSTOMER_DAO = "customerDao";
     public static final String ROOM_DAO = "roomDao";
     public static final String ATTACHMENT_STORE = "attachmentStore";
+    public static final String AVATAR_STORE = "avatarStore";
     public static final String DATABASE_PATH = "databasePath";
 
     @Override
@@ -96,6 +98,9 @@ public class AppContextListener implements ServletContextListener {
                 createIfMissing(connection, "T_LOGIN_TOKEN", "CREATE TABLE T_LOGIN_TOKEN (TOKEN TEXT(64) NOT NULL, "
                         + "ACCOUNT TEXT(40) NOT NULL, EXPIRES_AT DATETIME NOT NULL, "
                         + "CONSTRAINT PK_T_LOGIN_TOKEN PRIMARY KEY (TOKEN))");
+                createIfMissing(connection, "T_AVATAR", "CREATE TABLE T_AVATAR (ACCOUNT TEXT(40) NOT NULL, "
+                        + "AVATAR_KEY TEXT(36) NOT NULL, UPDATED_AT DATETIME NOT NULL, "
+                        + "CONSTRAINT PK_T_AVATAR PRIMARY KEY (ACCOUNT))");
                 insertDemoUserIfMissing(connection, "0001", "123456", "李方");
                 insertDemoUserIfMissing(connection, "0002", "123456", "王伟");
                 insertDemoUserIfMissing(connection, "chenyang", "123456", "陈阳");
@@ -104,6 +109,11 @@ public class AppContextListener implements ServletContextListener {
                 insertDemoUserIfMissing(connection, "wanghuijie", "123456", "王挥杰");
             }
             AttachmentStore store = new AttachmentStore(dataDirectory.toPath().resolve("uploads"));
+            AvatarStore avatarStore = new AvatarStore(
+                    dataDirectory.toPath().resolve("uploads").resolve("avatars"),
+                    jdbcUrl,
+                    context.getContextPath());
+            AvatarStore.install(avatarStore);
             CustomerDao customerDao = new CustomerDao(jdbcUrl);
             customerDao.purgeExpiredTokens();
             RoomDao roomDao = new RoomDao(jdbcUrl);
@@ -112,6 +122,7 @@ public class AppContextListener implements ServletContextListener {
             context.setAttribute(CUSTOMER_DAO, customerDao);
             context.setAttribute(ROOM_DAO, roomDao);
             context.setAttribute(ATTACHMENT_STORE, store);
+            context.setAttribute(AVATAR_STORE, avatarStore);
             context.setAttribute(CHAT_ROOM, new ChatRoom(new MessageDao(jdbcUrl), roomDao, dmDao));
         } catch (Exception exception) {
             throw new IllegalStateException("无法初始化 Access 数据库", exception);

@@ -122,7 +122,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=search1">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=avatar1">
     <title>聊天信息</title>
 </head>
 <body class="frame-page <%= usersView ? "members-view" : "messages-view" %>">
@@ -348,7 +348,7 @@
 <% if (fragment) return; %>
 <button type="button" id="newer" class="history-control" <%= batch.hasNewer ? "" : "hidden" %>>点击加载更晚消息</button>
 <button type="button" id="latest" class="history-control" <%= batch.hasNewer ? "" : "hidden" %>><%= batch.hasNewer ? "回到最新消息 ↓" : "" %></button>
-<script src="${pageContext.request.contextPath}/assets/history.js?v=search1"></script>
+<script src="${pageContext.request.contextPath}/assets/history.js?v=avatar1"></script>
 <% } %>
 <script>
     document.addEventListener('keydown', function (event) {

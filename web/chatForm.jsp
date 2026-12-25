@@ -58,11 +58,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><%= escape(currentRoomObj.name) %> · 在线交流系统</title>
-    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=search1">
-    <script defer src="${pageContext.request.contextPath}/assets/profile.js?v=search1"></script>
-    <script defer src="${pageContext.request.contextPath}/assets/mentions.js?v=search1"></script>
-    <script defer src="${pageContext.request.contextPath}/assets/attachments.js?v=search1"></script>
-    <script defer src="${pageContext.request.contextPath}/assets/rooms.js?v=search1"></script>
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=avatar1">
+    <script defer src="${pageContext.request.contextPath}/assets/profile.js?v=avatar1"></script>
+    <script defer src="${pageContext.request.contextPath}/assets/mentions.js?v=avatar1"></script>
+    <script defer src="${pageContext.request.contextPath}/assets/attachments.js?v=avatar1"></script>
+    <script defer src="${pageContext.request.contextPath}/assets/rooms.js?v=avatar1"></script>
 </head>
 <body class="chat-page" data-room="<%= escape(roomNo) %>" data-room-type="<%= isDm ? "dm" : isCustomRoom ? "room" : "public" %>" data-room-token="<%= escape(roomToken) %>">
 <%@ include file="/WEB-INF/notice.jspf" %>
