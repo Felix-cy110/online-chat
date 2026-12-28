@@ -33,6 +33,10 @@
     const searchStatus = document.getElementById('search-status');
     const searchLoadMore = document.getElementById('search-load-more');
     const searchTabs = searchDialog ? Array.from(searchDialog.querySelectorAll('.search-tab')) : [];
+
+    function authRedirectUrl(response) {
+        return response.headers.get('X-Auth-Redirect') || (response.redirected ? response.url : 'loginForm.jsp');
+    }
     const membersFrame = document.querySelector('#members-panel iframe');
     const messagesFrame = document.querySelector('.conversation-panel');
     let confirmAction = null;
@@ -179,7 +183,7 @@
         try {
             const response = await fetch('msgs.jsp?view=dmUsers');
             if (response.status === 401 || response.redirected) {
-                window.location.replace('loginForm.jsp');
+                window.location.replace(authRedirectUrl(response));
                 return;
             }
             if (!response.ok) throw new Error();
@@ -298,7 +302,7 @@
             body
         });
         if (response.status === 401 || response.redirected) {
-            window.location.replace('loginForm.jsp');
+            window.location.replace(authRedirectUrl(response));
             return false;
         }
         const redirect = response.headers.get('X-Room-Redirect');
@@ -351,7 +355,7 @@
         try {
             const response = await fetch('roomsSidebar?current=' + encodeURIComponent(roomNo));
             if (response.status === 401 || response.redirected) {
-                window.location.replace('loginForm.jsp');
+                window.location.replace(authRedirectUrl(response));
                 return;
             }
             if (!response.ok) return;
@@ -491,7 +495,7 @@
             if (append && searchLastId > 0) params.set('before', String(searchLastId));
             const response = await fetch('searchMessages?' + params.toString());
             if (response.status === 401 || response.redirected) {
-                window.location.replace('loginForm.jsp');
+                window.location.replace(authRedirectUrl(response));
                 return;
             }
             if (!response.ok) throw new Error();

@@ -318,7 +318,7 @@
                     body: blob
                 });
                 if (response.status === 401) {
-                    window.location.replace('loginForm.jsp');
+                    window.location.replace(response.headers.get('X-Auth-Redirect') || 'loginForm.jsp');
                     return;
                 }
                 if (!response.ok) {
@@ -355,7 +355,7 @@
                     }
                 });
                 if (response.status === 401) {
-                    window.location.replace('loginForm.jsp');
+                    window.location.replace(response.headers.get('X-Auth-Redirect') || 'loginForm.jsp');
                     return;
                 }
                 if (!response.ok) {

@@ -2,9 +2,12 @@
 <%
     String notice = (String) request.getAttribute("error");
     if (notice == null) notice = (String) request.getAttribute("notice");
-    if (notice == null && "/loginForm.jsp".equals(request.getServletPath())
-            && "1".equals(request.getParameter("registered"))) {
-        notice = "注册成功，请登录。";
+    if (notice == null && "/loginForm.jsp".equals(request.getServletPath())) {
+        if ("1".equals(request.getParameter("registered"))) {
+            notice = "注册成功，请登录。";
+        } else if ("1".equals(request.getParameter("kicked"))) {
+            notice = "您的账号已在其他地方登录，当前会话已下线。";
+        }
     }
     if (notice != null || "/chatForm.jsp".equals(request.getServletPath())) {
 %>

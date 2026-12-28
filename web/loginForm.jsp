@@ -7,6 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>登录 · 在线交流系统</title>
     <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=campus1">
+    <script>if (window.top !== window.self) window.top.location.replace(window.location.href);</script>
 </head>
 <body class="login-page">
 <main class="login-card">

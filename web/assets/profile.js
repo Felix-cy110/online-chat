@@ -46,7 +46,11 @@
         if (pin) card.focus({preventScroll: true});
         try {
             const response = await fetch('profileCard?account=' + encodeURIComponent(button.dataset.account));
-            if (!response.ok || response.redirected) throw new Error();
+            if (response.status === 401 || response.redirected) {
+                window.top.location.replace(response.headers.get('X-Auth-Redirect') || (response.redirected ? response.url : 'loginForm.jsp'));
+                return;
+            }
+            if (!response.ok) throw new Error();
             const html = await response.text();
             if (!status.isConnected) return;
             content.innerHTML = html;

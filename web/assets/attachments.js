@@ -122,7 +122,10 @@
             window.location.replace(roomRedirect);
             throw new Error('房间状态已变更');
         }
-        if (response.status === 401) window.location.replace('loginForm.jsp');
+        if (response.status === 401) {
+            window.location.replace(response.headers.get('X-Auth-Redirect') || 'loginForm.jsp');
+            throw new Error('登录已失效');
+        }
         if (!response.ok) throw new Error('上传失败');
         return response.text();
     }

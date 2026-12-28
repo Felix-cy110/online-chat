@@ -30,7 +30,14 @@ public class ChatRoom {
     private int globalLastId;
     private final Map<String, Customer> onlineByAccount = new LinkedHashMap<String, Customer>();
     private final Map<String, String> sessionAccount = new HashMap<String, String>();
+    private static final long DISPLACED_TTL_MS = 2L * 60 * 60 * 1000;
     private final Map<String, String> accountToken = new HashMap<String, String>();
+    private final Map<String, Long> displacedSessions = new LinkedHashMap<String, Long>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
+            return size() > 500;
+        }
+    };
     private final Map<String, RoomState> roomStates = new HashMap<String, RoomState>();
 
     private static final class RoomState {
@@ -159,22 +166,54 @@ public class ChatRoom {
         return room;
     }
 
-    public synchronized boolean join(String sessionId, Customer customer) {
+    public synchronized List<String> join(String sessionId, Customer customer) {
         return join(sessionId, customer, null);
     }
 
-    public synchronized boolean join(String sessionId, Customer customer, String token) {
-        if (sessionAccount.containsKey(sessionId)) return true;
+    public synchronized List<String> join(String sessionId, Customer customer, String token) {
+        if (sessionAccount.containsKey(sessionId)) return Collections.emptyList();
         String account = customer.getAccount();
-        if (onlineByAccount.containsKey(account)) return false;
+        boolean wasOnline = onlineByAccount.containsKey(account);
+        List<String> displaced = new ArrayList<String>();
+        long now = System.currentTimeMillis();
+        java.util.Iterator<Map.Entry<String, String>> it = sessionAccount.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, String> entry = it.next();
+            if (account.equals(entry.getValue()) && !sessionId.equals(entry.getKey())) {
+                String oldId = entry.getKey();
+                displaced.add(oldId);
+                it.remove();
+                displacedSessions.put(oldId, now);
+            }
+        }
+        displacedSessions.remove(sessionId);
         onlineByAccount.put(account, customer);
         sessionAccount.put(sessionId, account);
         if (token != null && !token.isEmpty()) {
             accountToken.put(account, token);
         }
-        initMissingReadCursors(account);
-        addSystemSafe(Room.PUBLIC_NO, customer.getName() + " 上线了");
-        emitPresenceToUserRooms(account, customer.getName() + " 上线了");
+        if (!wasOnline) {
+            initMissingReadCursors(account);
+            addSystemSafe(Room.PUBLIC_NO, customer.getName() + " 上线了");
+            emitPresenceToUserRooms(account, customer.getName() + " 上线了");
+        }
+        return displaced;
+    }
+
+    public synchronized boolean isSessionActive(String sessionId, String account) {
+        return sessionId != null && account != null
+                && account.equals(sessionAccount.get(sessionId))
+                && onlineByAccount.containsKey(account);
+    }
+
+    public synchronized boolean isDisplaced(String sessionId) {
+        if (sessionId == null) return false;
+        Long at = displacedSessions.get(sessionId);
+        if (at == null) return false;
+        if (System.currentTimeMillis() - at > DISPLACED_TTL_MS) {
+            displacedSessions.remove(sessionId);
+            return false;
+        }
         return true;
     }
 
@@ -188,7 +227,8 @@ public class ChatRoom {
             }
             return false;
         }
-        return join(sessionId, customer, token);
+        join(sessionId, customer, token);
+        return true;
     }
 
     public synchronized void updateToken(String sessionId, String newToken) {
