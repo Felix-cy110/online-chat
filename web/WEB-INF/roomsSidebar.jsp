@@ -1,5 +1,5 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.DmConversation,cn.onlinechat.model.Room,cn.onlinechat.model.RoomRequest,java.net.URLEncoder,java.util.Collections,java.util.List,java.util.Map,java.util.Set" %>
+<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.DmConversation,cn.onlinechat.model.Room,cn.onlinechat.model.RoomRequest,cn.onlinechat.enums.RoomRequestStatus,cn.onlinechat.utils.UrlUtils,java.util.Collections,java.util.List,java.util.Map,java.util.Set" %>
 <%@ include file="/WEB-INF/html.jspf" %>
 <%@ include file="/WEB-INF/avatar.jspf" %>
 <%
@@ -30,11 +30,11 @@
     int publicUnread = Room.PUBLIC_NO.equals(currentRoom) || rawPublicUnread == null ? 0 : rawPublicUnread;
     int totalUnread = publicUnread;
     for (DmConversation dm : myDms) {
-        if (!dm.dmNo.equals(currentRoom) && dm.unreadCount > 0) totalUnread += dm.unreadCount;
+        if (!dm.getDmNo().equals(currentRoom) && dm.getUnreadCount() > 0) totalUnread += dm.getUnreadCount();
     }
     for (Room item : myRooms) {
-        if (!item.roomNo.equals(currentRoom)) {
-            Integer c = roomUnreadCounts.get(item.roomNo);
+        if (!item.getRoomNo().equals(currentRoom)) {
+            Integer c = roomUnreadCounts.get(item.getRoomNo());
             if (c != null && c > 0) totalUnread += c;
         }
     }
@@ -43,17 +43,17 @@
 <div class="sidebar-summary" hidden data-total-unread="<%= totalUnread %>"></div>
 <% if (currentRoomObj != null && currentRoomObj.isCustomRoom()) { %>
 <div class="rooms-meta" hidden
-     data-room-no="<%= escape(currentRoomObj.roomNo) %>"
+     data-room-no="<%= escape(currentRoomObj.getRoomNo()) %>"
      data-room-type="room"
-     data-room-name="<%= escape(currentRoomObj.name) %>"
-     data-room-desc="<%= escape(currentRoomObj.description) %>"
-     data-room-announcement="<%= escape(currentRoomObj.announcement) %>"></div>
+     data-room-name="<%= escape(currentRoomObj.getName()) %>"
+     data-room-desc="<%= escape(currentRoomObj.getDescription()) %>"
+     data-room-announcement="<%= escape(currentRoomObj.getAnnouncement()) %>"></div>
 <% } else if (currentRoomObj != null && currentRoomObj.isDm()) { %>
 <div class="rooms-meta" hidden
-     data-room-no="<%= escape(currentRoomObj.roomNo) %>"
+     data-room-no="<%= escape(currentRoomObj.getRoomNo()) %>"
      data-room-type="dm"
-     data-room-name="<%= escape(currentRoomObj.name) %>"
-     data-peer-online="<%= onlineAccounts.contains(currentRoomObj.peerAccount) %>"></div>
+     data-room-name="<%= escape(currentRoomObj.getName()) %>"
+     data-peer-online="<%= onlineAccounts.contains(currentRoomObj.getPeerAccount()) %>"></div>
 <% } %>
 <section class="rooms-group" aria-label="公共空间">
     <h2 class="rooms-heading">公共空间</h2>
@@ -72,21 +72,21 @@
     <p class="rooms-empty">暂无私聊，可点上方发起或点击成员</p>
     <% } else {
         for (DmConversation dm : myDms) {
-            boolean isActive = dm.dmNo.equals(currentRoom);
-            boolean peerOnline = onlineAccounts.contains(dm.peerAccount);
-            Customer peer = new Customer(dm.peerAccount, dm.peerName);
-            String preview = dm.lastMsgBody.replace('\r', ' ').replace('\n', ' ').trim();
+            boolean isActive = dm.getDmNo().equals(currentRoom);
+            boolean peerOnline = onlineAccounts.contains(dm.getPeerAccount());
+            Customer peer = new Customer(dm.getPeerAccount(), dm.getPeerName());
+            String preview = dm.getLastMsgBody().replace('\r', ' ').replace('\n', ' ').trim();
             String subText = preview.isEmpty() ? (peerOnline ? "在线" : "离线") : preview;
-            String href = ctx + "/chatForm.jsp?room=" + URLEncoder.encode(dm.dmNo, "UTF-8");
-            String badgeText = dm.unreadCount > 99 ? "99+" : String.valueOf(dm.unreadCount);
+            String href = UrlUtils.roomUrl(ctx, dm.getDmNo());
+            String badgeText = dm.getUnreadCount() > 99 ? "99+" : String.valueOf(dm.getUnreadCount());
     %>
-    <a class="room-item dm-item<%= isActive ? " active" : "" %>" href="<%= href %>" title="与 <%= escape(dm.peerName) %>（<%= escape(dm.peerAccount) %>）私聊">
+    <a class="room-item dm-item<%= isActive ? " active" : "" %>" href="<%= href %>" title="与 <%= escape(dm.getPeerName()) %>（<%= escape(dm.getPeerAccount()) %>）私聊">
         <span class="dm-avatar-wrap<%= peerOnline ? " is-online" : "" %>"><%= avatar(peer) %></span>
         <span class="room-meta">
-            <strong><%= escape(dm.peerName) %></strong>
+            <strong><%= escape(dm.getPeerName()) %></strong>
             <small><%= escape(subText) %></small>
         </span>
-        <% if (!isActive && dm.unreadCount > 0) { %><span class="unread-badge" title="<%= dm.unreadCount %> 条未读私聊"><%= badgeText %></span><% } %>
+        <% if (!isActive && dm.getUnreadCount() > 0) { %><span class="unread-badge" title="<%= dm.getUnreadCount() %> 条未读私聊"><%= badgeText %></span><% } %>
     </a>
     <% } } %>
 </section>
@@ -96,25 +96,25 @@
     <p class="rooms-empty">暂无房间，点击上方创建或加入</p>
     <% } else {
         for (Room item : myRooms) {
-            boolean isActive = item.roomNo.equals(currentRoom);
+            boolean isActive = item.getRoomNo().equals(currentRoom);
             boolean isOwner = viewer != null && item.isOwner(viewer.getAccount());
-            Integer count = pendingCounts.get(item.roomNo);
+            Integer count = pendingCounts.get(item.getRoomNo());
             int pending = count == null ? 0 : count;
-            Integer rawUnread = roomUnreadCounts.get(item.roomNo);
+            Integer rawUnread = roomUnreadCounts.get(item.getRoomNo());
             int unread = isActive || rawUnread == null ? 0 : rawUnread;
-            String href = ctx + "/chatForm.jsp?room=" + URLEncoder.encode(item.roomNo, "UTF-8");
+            String href = UrlUtils.roomUrl(ctx, item.getRoomNo());
     %>
     <a class="room-item<%= isActive ? " active" : "" %>" href="<%= href %>"
        <% if (isOwner) { %>data-owner="true"
-       data-room-no="<%= escape(item.roomNo) %>"
-       data-room-name="<%= escape(item.name) %>"
-       data-room-desc="<%= escape(item.description) %>"
-       data-room-announcement="<%= escape(item.announcement) %>"
-       title="房间号：<%= escape(item.roomNo) %>（双击编辑房间信息）"<% } else { %>title="房间号：<%= escape(item.roomNo) %>"<% } %>>
-        <span class="room-avatar" aria-hidden="true"><%= escape(item.name.substring(0, item.name.offsetByCodePoints(0, Math.min(1, item.name.codePointCount(0, item.name.length()))))) %></span>
+       data-room-no="<%= escape(item.getRoomNo()) %>"
+       data-room-name="<%= escape(item.getName()) %>"
+       data-room-desc="<%= escape(item.getDescription()) %>"
+       data-room-announcement="<%= escape(item.getAnnouncement()) %>"
+       title="房间号：<%= escape(item.getRoomNo()) %>（双击编辑房间信息）"<% } else { %>title="房间号：<%= escape(item.getRoomNo()) %>"<% } %>>
+        <span class="room-avatar" aria-hidden="true"><%= escape(item.getName().substring(0, item.getName().offsetByCodePoints(0, Math.min(1, item.getName().codePointCount(0, item.getName().length()))))) %></span>
         <span class="room-meta">
-            <strong><%= escape(item.name) %></strong>
-            <small>#<%= escape(item.roomNo) %><% if (isOwner) { %><em class="tag-owner">房主</em><% } %></small>
+            <strong><%= escape(item.getName()) %></strong>
+            <small>#<%= escape(item.getRoomNo()) %><% if (isOwner) { %><em class="tag-owner">房主</em><% } %></small>
         </span>
         <% if (unread > 0 || (isOwner && pending > 0)) { %>
         <span class="room-badges">
@@ -129,14 +129,14 @@
 <section class="rooms-group" aria-label="加入申请">
     <h2 class="rooms-heading">加入申请 <span><%= myApplications.size() %></span></h2>
     <% for (RoomRequest app : myApplications) {
-        boolean rejected = RoomRequest.STATUS_REJECTED.equals(app.status);
+        boolean rejected = app.getStatus() == RoomRequestStatus.REJECTED;
     %>
     <div class="room-application<%= rejected ? " rejected" : "" %>">
         <div class="room-meta">
-            <strong><%= escape(app.roomName) %></strong>
-            <small>#<%= escape(app.roomNo) %> · <%= rejected ? "已被拒绝" : "等待房主同意" %></small>
+            <strong><%= escape(app.getRoomName()) %></strong>
+            <small>#<%= escape(app.getRoomNo()) %> · <%= rejected ? "已被拒绝" : "等待房主同意" %></small>
         </div>
-        <button type="button" class="link-btn" data-cancel-room="<%= escape(app.roomNo) %>"><%= rejected ? "清除" : "取消" %></button>
+        <button type="button" class="link-btn" data-cancel-room="<%= escape(app.getRoomNo()) %>"><%= rejected ? "清除" : "取消" %></button>
     </div>
     <% } %>
 </section>

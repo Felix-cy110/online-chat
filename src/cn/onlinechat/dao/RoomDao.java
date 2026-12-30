@@ -1,5 +1,9 @@
 package cn.onlinechat.dao;
 
+import cn.onlinechat.enums.ApplyOutcome;
+import cn.onlinechat.enums.RoomRequestStatus;
+import cn.onlinechat.enums.RoomStatus;
+import cn.onlinechat.model.ApplyResult;
 import cn.onlinechat.model.Attachment;
 import cn.onlinechat.model.Customer;
 import cn.onlinechat.model.Room;
@@ -24,17 +28,6 @@ public final class RoomDao {
 
     public RoomDao(String jdbcUrl) {
         this.jdbcUrl = jdbcUrl;
-    }
-
-    public static final class ApplyResult {
-        public enum Outcome { SUBMITTED, ALREADY_MEMBER, ALREADY_PENDING, NOT_FOUND, CLOSED }
-        public final Outcome outcome;
-        public final Room room;
-
-        public ApplyResult(Outcome outcome, Room room) {
-            this.outcome = outcome;
-            this.room = room;
-        }
     }
 
     public Room findRoom(String roomNo) throws SQLException {
@@ -63,7 +56,7 @@ public final class RoomDao {
                         ownerAccount,
                         ownerName == null ? ownerAccount : ownerName,
                         rows.getTimestamp("CREATED_AT").toInstant(),
-                        rows.getString("ROOM_STATUS"),
+                        RoomStatus.fromDatabase(rows.getString("ROOM_STATUS")),
                         rows.getString("DESCRIPTION"),
                         rows.getString("ANNOUNCEMENT")
                 );
@@ -90,41 +83,24 @@ public final class RoomDao {
         }
     }
 
-    public String requestStatus(String roomNo, String account) throws SQLException {
+    public RoomRequestStatus requestStatus(String roomNo, String account) throws SQLException {
         try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
             return requestStatus(connection, roomNo, account);
         }
     }
 
-    private String requestStatus(Connection connection, String roomNo, String account) throws SQLException {
+    private RoomRequestStatus requestStatus(Connection connection, String roomNo, String account) throws SQLException {
         try (PreparedStatement query = connection.prepareStatement(
                 "SELECT REQ_STATUS FROM T_ROOM_REQUEST WHERE ROOM_NO = ? AND ACCOUNT = ?")) {
             query.setString(1, roomNo);
             query.setString(2, account);
             try (ResultSet rows = query.executeQuery()) {
-                return rows.next() ? rows.getString("REQ_STATUS") : null;
+                return rows.next() ? RoomRequestStatus.fromDatabase(rows.getString("REQ_STATUS")) : null;
             }
         }
     }
 
-    public synchronized Room createRoom(String requestedNo, String name, String description, Customer owner) throws SQLException {
-        String roomName = name == null ? "" : name.trim();
-        if (roomName.isEmpty() || roomName.length() > 30) {
-            throw new IllegalArgumentException("房间名称不能为空，且不能超过 30 个字符。");
-        }
-        String desc = description == null ? "" : description.replace("\r\n", "\n").trim();
-        if (desc.length() > 200) {
-            throw new IllegalArgumentException("房间简介不能超过 200 个字符。");
-        }
-        String customNo = requestedNo == null ? "" : requestedNo.trim();
-        if (!customNo.isEmpty()) {
-            if (!customNo.matches("[A-Za-z0-9]{4,12}")) {
-                throw new IllegalArgumentException("房间号需为 4 到 12 位字母或数字。");
-            }
-            if (Room.PUBLIC_NO.equalsIgnoreCase(customNo) || "0".equals(customNo)) {
-                throw new IllegalArgumentException("该房间号为系统保留，请换一个或留空自动生成。");
-            }
-        }
+    public synchronized Room createRoom(String customNo, String roomName, String desc, Customer owner) throws SQLException {
         Instant now = Instant.now();
         Timestamp ts = Timestamp.from(now);
         try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
@@ -154,7 +130,7 @@ public final class RoomDao {
                     insertRoom.setString(2, roomName);
                     insertRoom.setString(3, owner.getAccount());
                     insertRoom.setTimestamp(4, ts);
-                    insertRoom.setString(5, Room.STATUS_ACTIVE);
+                    insertRoom.setString(5, RoomStatus.ACTIVE.name());
                     if (insertRoom.executeUpdate() != 1) throw new SQLException("房间未写入 Access");
                 }
                 if (!desc.isEmpty()) {
@@ -180,7 +156,7 @@ public final class RoomDao {
                     insertRead.executeUpdate();
                 }
                 connection.commit();
-                return new Room(roomNo, roomName, owner.getAccount(), owner.getName(), now, Room.STATUS_ACTIVE, desc, "");
+                return new Room(roomNo, roomName, owner.getAccount(), owner.getName(), now, RoomStatus.ACTIVE, desc, "");
             } catch (SQLException | RuntimeException failure) {
                 connection.rollback();
                 throw failure;
@@ -188,20 +164,8 @@ public final class RoomDao {
         }
     }
 
-    public synchronized Room updateRoom(String roomNo, String ownerAccount, String name,
-                                        String description, String announcement) throws SQLException {
-        String roomName = name == null ? "" : name.trim();
-        if (roomName.isEmpty() || roomName.length() > 30) {
-            throw new IllegalArgumentException("房间名称不能为空，且不能超过 30 个字符。");
-        }
-        String desc = description == null ? "" : description.replace("\r\n", "\n").trim();
-        if (desc.length() > 200) {
-            throw new IllegalArgumentException("房间简介不能超过 200 个字符。");
-        }
-        String ann = announcement == null ? "" : announcement.replace("\r\n", "\n").trim();
-        if (ann.length() > 500) {
-            throw new IllegalArgumentException("房间公告不能超过 500 个字符。");
-        }
+    public synchronized Room updateRoom(String roomNo, String ownerAccount, String roomName,
+                                        String desc, String ann) throws SQLException {
         try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
             connection.setAutoCommit(false);
             try {
@@ -232,8 +196,8 @@ public final class RoomDao {
                     if (saveInfo.executeUpdate() != 1) throw new SQLException("房间信息未能保存");
                 }
                 connection.commit();
-                return new Room(roomNo, roomName, existing.ownerAccount, existing.ownerName,
-                        existing.createdAt, existing.status, desc, ann);
+                return new Room(roomNo, roomName, existing.getOwnerAccount(), existing.getOwnerName(),
+                        existing.getCreatedAt(), existing.getStatus(), desc, ann);
             } catch (SQLException | RuntimeException failure) {
                 connection.rollback();
                 throw failure;
@@ -258,27 +222,27 @@ public final class RoomDao {
                 Room room = findRoom(connection, roomNo);
                 if (room == null) {
                     connection.rollback();
-                    return new ApplyResult(ApplyResult.Outcome.NOT_FOUND, null);
+                    return new ApplyResult(ApplyOutcome.NOT_FOUND, null);
                 }
                 if (!room.isActive()) {
                     connection.rollback();
-                    return new ApplyResult(ApplyResult.Outcome.CLOSED, room);
+                    return new ApplyResult(ApplyOutcome.CLOSED, room);
                 }
                 if (isMember(connection, roomNo, applicant.getAccount())) {
                     connection.rollback();
-                    return new ApplyResult(ApplyResult.Outcome.ALREADY_MEMBER, room);
+                    return new ApplyResult(ApplyOutcome.ALREADY_MEMBER, room);
                 }
-                String existingStatus = requestStatus(connection, roomNo, applicant.getAccount());
-                if (RoomRequest.STATUS_PENDING.equals(existingStatus)) {
+                RoomRequestStatus existingStatus = requestStatus(connection, roomNo, applicant.getAccount());
+                if (existingStatus == RoomRequestStatus.PENDING) {
                     connection.rollback();
-                    return new ApplyResult(ApplyResult.Outcome.ALREADY_PENDING, room);
+                    return new ApplyResult(ApplyOutcome.ALREADY_PENDING, room);
                 }
                 Timestamp now = Timestamp.from(Instant.now());
                 if (existingStatus != null) {
                     try (PreparedStatement update = connection.prepareStatement(
                             "UPDATE T_ROOM_REQUEST SET REQ_STATUS = ?, REQUESTED_AT = ?, HANDLED_AT = NULL "
                                     + "WHERE ROOM_NO = ? AND ACCOUNT = ?")) {
-                        update.setString(1, RoomRequest.STATUS_PENDING);
+                        update.setString(1, RoomRequestStatus.PENDING.name());
                         update.setTimestamp(2, now);
                         update.setString(3, roomNo);
                         update.setString(4, applicant.getAccount());
@@ -290,13 +254,13 @@ public final class RoomDao {
                                     + "VALUES (?, ?, ?, ?, NULL)")) {
                         insert.setString(1, roomNo);
                         insert.setString(2, applicant.getAccount());
-                        insert.setString(3, RoomRequest.STATUS_PENDING);
+                        insert.setString(3, RoomRequestStatus.PENDING.name());
                         insert.setTimestamp(4, now);
                         insert.executeUpdate();
                     }
                 }
                 connection.commit();
-                return new ApplyResult(ApplyResult.Outcome.SUBMITTED, room);
+                return new ApplyResult(ApplyOutcome.SUBMITTED, room);
             } catch (SQLException | RuntimeException failure) {
                 connection.rollback();
                 throw failure;
@@ -311,8 +275,8 @@ public final class RoomDao {
                              + "AND (REQ_STATUS = ? OR REQ_STATUS = ?)")) {
             delete.setString(1, roomNo);
             delete.setString(2, account);
-            delete.setString(3, RoomRequest.STATUS_PENDING);
-            delete.setString(4, RoomRequest.STATUS_REJECTED);
+            delete.setString(3, RoomRequestStatus.PENDING.name());
+            delete.setString(4, RoomRequestStatus.REJECTED.name());
             return delete.executeUpdate() == 1;
         }
     }
@@ -326,8 +290,8 @@ public final class RoomDao {
                     connection.rollback();
                     throw new IllegalStateException("无权审批该房间申请");
                 }
-                String status = requestStatus(connection, roomNo, targetAccount);
-                if (!RoomRequest.STATUS_PENDING.equals(status)) {
+                RoomRequestStatus status = requestStatus(connection, roomNo, targetAccount);
+                if (status != RoomRequestStatus.PENDING) {
                     connection.rollback();
                     return null;
                 }
@@ -345,7 +309,7 @@ public final class RoomDao {
                 Timestamp now = Timestamp.from(Instant.now());
                 try (PreparedStatement update = connection.prepareStatement(
                         "UPDATE T_ROOM_REQUEST SET REQ_STATUS = ?, HANDLED_AT = ? WHERE ROOM_NO = ? AND ACCOUNT = ?")) {
-                    update.setString(1, RoomRequest.STATUS_APPROVED);
+                    update.setString(1, RoomRequestStatus.APPROVED.name());
                     update.setTimestamp(2, now);
                     update.setString(3, roomNo);
                     update.setString(4, targetAccount);
@@ -399,11 +363,11 @@ public final class RoomDao {
             try (PreparedStatement update = connection.prepareStatement(
                     "UPDATE T_ROOM_REQUEST SET REQ_STATUS = ?, HANDLED_AT = ? "
                             + "WHERE ROOM_NO = ? AND ACCOUNT = ? AND REQ_STATUS = ?")) {
-                update.setString(1, RoomRequest.STATUS_REJECTED);
+                update.setString(1, RoomRequestStatus.REJECTED.name());
                 update.setTimestamp(2, Timestamp.from(Instant.now()));
                 update.setString(3, roomNo);
                 update.setString(4, targetAccount);
-                update.setString(5, RoomRequest.STATUS_PENDING);
+                update.setString(5, RoomRequestStatus.PENDING.name());
                 return update.executeUpdate() == 1;
             }
         }
@@ -435,11 +399,11 @@ public final class RoomDao {
                 String cname = findCustomerName(connection, targetAccount);
                 if (cname == null) cname = targetAccount;
                 Timestamp now = Timestamp.from(Instant.now());
-                String existingStatus = requestStatus(connection, roomNo, targetAccount);
+                RoomRequestStatus existingStatus = requestStatus(connection, roomNo, targetAccount);
                 if (existingStatus != null) {
                     try (PreparedStatement update = connection.prepareStatement(
                             "UPDATE T_ROOM_REQUEST SET REQ_STATUS = ?, HANDLED_AT = ? WHERE ROOM_NO = ? AND ACCOUNT = ?")) {
-                        update.setString(1, RoomRequest.STATUS_KICKED);
+                        update.setString(1, RoomRequestStatus.KICKED.name());
                         update.setTimestamp(2, now);
                         update.setString(3, roomNo);
                         update.setString(4, targetAccount);
@@ -451,7 +415,7 @@ public final class RoomDao {
                                     + "VALUES (?, ?, ?, ?, ?)")) {
                         insert.setString(1, roomNo);
                         insert.setString(2, targetAccount);
-                        insert.setString(3, RoomRequest.STATUS_KICKED);
+                        insert.setString(3, RoomRequestStatus.KICKED.name());
                         insert.setTimestamp(4, now);
                         insert.setTimestamp(5, now);
                         insert.executeUpdate();
@@ -571,7 +535,7 @@ public final class RoomDao {
                 }
                 try (PreparedStatement closeRoom = connection.prepareStatement(
                         "UPDATE T_ROOM SET ROOM_STATUS = ? WHERE ROOM_NO = ?")) {
-                    closeRoom.setString(1, Room.STATUS_CLOSED);
+                    closeRoom.setString(1, RoomStatus.CLOSED.name());
                     closeRoom.setString(2, roomNo);
                     closeRoom.executeUpdate();
                 }
@@ -615,7 +579,7 @@ public final class RoomDao {
         try (Connection connection = DriverManager.getConnection(jdbcUrl);
              PreparedStatement query = connection.prepareStatement(sql)) {
             query.setString(1, account);
-            query.setString(2, Room.STATUS_ACTIVE);
+            query.setString(2, RoomStatus.ACTIVE.name());
             try (ResultSet rows = query.executeQuery()) {
                 while (rows.next()) {
                     String ownerAccount = rows.getString("OWNER_ACCOUNT");
@@ -626,7 +590,7 @@ public final class RoomDao {
                             ownerAccount,
                             ownerName == null ? ownerAccount : ownerName,
                             rows.getTimestamp("CREATED_AT").toInstant(),
-                            rows.getString("ROOM_STATUS"),
+                            RoomStatus.fromDatabase(rows.getString("ROOM_STATUS")),
                             rows.getString("DESCRIPTION"),
                             rows.getString("ANNOUNCEMENT")
                     ));
@@ -643,7 +607,7 @@ public final class RoomDao {
         try (Connection connection = DriverManager.getConnection(jdbcUrl);
              PreparedStatement query = connection.prepareStatement(sql)) {
             query.setString(1, account);
-            query.setString(2, Room.STATUS_ACTIVE);
+            query.setString(2, RoomStatus.ACTIVE.name());
             try (ResultSet rows = query.executeQuery()) {
                 while (rows.next()) {
                     roomNos.add(rows.getString("ROOM_NO"));
@@ -680,8 +644,8 @@ public final class RoomDao {
         try (Connection connection = DriverManager.getConnection(jdbcUrl);
              PreparedStatement query = connection.prepareStatement(sql)) {
             query.setString(1, roomNo);
-            query.setString(2, Room.STATUS_ACTIVE);
-            query.setString(3, RoomRequest.STATUS_PENDING);
+            query.setString(2, RoomStatus.ACTIVE.name());
+            query.setString(3, RoomRequestStatus.PENDING.name());
             try (ResultSet rows = query.executeQuery()) {
                 while (rows.next()) {
                     String acc = rows.getString("ACCOUNT");
@@ -691,7 +655,7 @@ public final class RoomDao {
                             rows.getString("ROOM_NAME"),
                             acc,
                             cname == null ? acc : cname,
-                            rows.getString("REQ_STATUS"),
+                            RoomRequestStatus.fromDatabase(rows.getString("REQ_STATUS")),
                             rows.getTimestamp("REQUESTED_AT").toInstant()
                     ));
                 }
@@ -709,8 +673,8 @@ public final class RoomDao {
         try (Connection connection = DriverManager.getConnection(jdbcUrl);
              PreparedStatement query = connection.prepareStatement(sql)) {
             query.setString(1, ownerAccount);
-            query.setString(2, Room.STATUS_ACTIVE);
-            query.setString(3, RoomRequest.STATUS_PENDING);
+            query.setString(2, RoomStatus.ACTIVE.name());
+            query.setString(3, RoomRequestStatus.PENDING.name());
             try (ResultSet rows = query.executeQuery()) {
                 while (rows.next()) {
                     counts.put(rows.getString("ROOM_NO"), rows.getInt("CNT"));
@@ -822,9 +786,9 @@ public final class RoomDao {
         try (Connection connection = DriverManager.getConnection(jdbcUrl);
              PreparedStatement query = connection.prepareStatement(sql)) {
             query.setString(1, account);
-            query.setString(2, Room.STATUS_ACTIVE);
-            query.setString(3, RoomRequest.STATUS_PENDING);
-            query.setString(4, RoomRequest.STATUS_REJECTED);
+            query.setString(2, RoomStatus.ACTIVE.name());
+            query.setString(3, RoomRequestStatus.PENDING.name());
+            query.setString(4, RoomRequestStatus.REJECTED.name());
             try (ResultSet rows = query.executeQuery()) {
                 while (rows.next()) {
                     String acc = rows.getString("ACCOUNT");
@@ -834,7 +798,7 @@ public final class RoomDao {
                             rows.getString("ROOM_NAME"),
                             acc,
                             cname == null ? acc : cname,
-                            rows.getString("REQ_STATUS"),
+                            RoomRequestStatus.fromDatabase(rows.getString("REQ_STATUS")),
                             rows.getTimestamp("REQUESTED_AT").toInstant()
                     ));
                 }

@@ -1,22 +1,24 @@
-package cn.onlinechat.service;
+package cn.onlinechat.service.impl;
 
+import cn.onlinechat.config.ChatConfig;
 import cn.onlinechat.dao.MessageDao;
 import cn.onlinechat.model.ChatMessage;
+import cn.onlinechat.model.MessagePage;
 
 import java.sql.SQLException;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
-public final class MessagePager {
-    private static final int PAGE_SIZE = 20;
+final class MessagePager {
+    private static final int PAGE_SIZE = ChatConfig.MESSAGE_PAGE_SIZE;
     private final MessageDao dao;
 
-    public MessagePager(MessageDao dao) {
+    MessagePager(MessageDao dao) {
         this.dao = dao;
     }
 
-    Page read(String roomNo, String viewerAccount, String before, String after, int latestId, List<ChatMessage> notices) throws SQLException {
+    MessagePage read(String roomNo, String viewerAccount, String before, String after, int latestId, List<ChatMessage> notices) throws SQLException {
         if (before != null && after != null) throw new IllegalArgumentException();
         boolean forward = after != null;
         Integer cursor = null;
@@ -25,7 +27,7 @@ public final class MessagePager {
             if (cursor < 0) throw new IllegalArgumentException();
         }
         // 轮询时若聊天室没有变化，不必访问 Access。
-        if (forward && cursor >= latestId) return new Page(Collections.emptyList(), false, false, latestId);
+        if (forward && cursor >= latestId) return new MessagePage(Collections.emptyList(), false, false, latestId);
         List<ChatMessage> rows = dao.read(roomNo, viewerAccount, cursor, forward, PAGE_SIZE);
         boolean more = rows.size() > PAGE_SIZE;
         if (more) rows.remove(PAGE_SIZE);
@@ -40,25 +42,10 @@ public final class MessagePager {
             }
             rows.sort(Comparator.comparingInt(ChatMessage::getId));
         }
-        return new Page(rows, !forward && more, forward && more, latestId);
+        return new MessagePage(rows, !forward && more, forward && more, latestId);
     }
 
-    Page readAround(String roomNo, String viewerAccount, int targetId, int latestId) throws SQLException {
-        MessageDao.AroundResult result = dao.readAround(roomNo, viewerAccount, targetId, 10);
-        return new Page(result.messages, result.hasOlder, result.hasNewer, latestId);
-    }
-
-    public static final class Page {
-        public final List<ChatMessage> messages;
-        public final boolean hasOlder;
-        public final boolean hasNewer;
-        public final int latestId;
-
-        private Page(List<ChatMessage> messages, boolean hasOlder, boolean hasNewer, int latestId) {
-            this.messages = messages;
-            this.hasOlder = hasOlder;
-            this.hasNewer = hasNewer;
-            this.latestId = latestId;
-        }
+    MessagePage readAround(String roomNo, String viewerAccount, int targetId, int latestId) throws SQLException {
+        return dao.readAround(roomNo, viewerAccount, targetId, PAGE_SIZE / 2, latestId);
     }
 }

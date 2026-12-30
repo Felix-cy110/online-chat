@@ -9,7 +9,7 @@
             notice = "您的账号已在其他地方登录，当前会话已下线。";
         }
     }
-    if (notice != null || "/chatForm.jsp".equals(request.getServletPath())) {
+    if (notice != null || "/WEB-INF/chatForm.jsp".equals(request.getServletPath())) {
 %>
 <dialog id="notice" aria-labelledby="notice-message">
     <p id="notice-message"><%= escape(notice) %></p>

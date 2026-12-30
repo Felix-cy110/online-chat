@@ -1,5 +1,5 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.Profile,cn.onlinechat.model.Room,cn.onlinechat.service.AvatarStore,java.net.URLEncoder,java.util.UUID" %>
+<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.Profile,cn.onlinechat.model.Room,cn.onlinechat.web.AppContextListener,cn.onlinechat.utils.UrlUtils,java.util.UUID" %>
 <%@ include file="/WEB-INF/html.jspf" %>
 <%@ include file="/WEB-INF/avatar.jspf" %>
 <%
@@ -8,15 +8,13 @@
     if (profile == null) { response.sendRedirect(request.getContextPath() + "/profileForm"); return; }
     String backRoom = (String) request.getAttribute("backRoom");
     if (backRoom == null || backRoom.isEmpty()) backRoom = Room.PUBLIC_NO;
-    String backUrl = request.getContextPath() + "/chatForm.jsp"
-            + (Room.PUBLIC_NO.equals(backRoom) ? "" : "?room=" + URLEncoder.encode(backRoom, "UTF-8"));
+    String backUrl = UrlUtils.roomUrl(request.getContextPath(), backRoom);
     String profileToken = (String) session.getAttribute("profileToken");
     if (profileToken == null) {
         profileToken = UUID.randomUUID().toString();
         session.setAttribute("profileToken", profileToken);
     }
-    AvatarStore avatarStore = AvatarStore.current();
-    boolean hasCustomAvatar = avatarStore != null && avatarStore.hasCustomAvatar(customer.getAccount());
+    boolean hasCustomAvatar = AppContextListener.services(application).avatars().hasCustomAvatar(customer.getAccount());
 %>
 <!DOCTYPE html>
 <html lang="zh-CN">
@@ -53,15 +51,15 @@
             <form class="profile-form" action="${pageContext.request.contextPath}/profileAction" method="post">
                 <input type="hidden" name="token" value="${sessionScope.profileToken}">
                 <label for="profile-name">姓名</label>
-                <input id="profile-name" name="name" maxlength="40" value="<%= escape(profile.name) %>" required>
+                <input id="profile-name" name="name" maxlength="40" value="<%= escape(profile.getName()) %>" required>
                 <label for="profile-bio">个人简介</label>
-                <textarea id="profile-bio" name="bio" maxlength="500" rows="4" placeholder="介绍一下自己"><%= escape(profile.bio) %></textarea>
+                <textarea id="profile-bio" name="bio" maxlength="500" rows="4" placeholder="介绍一下自己"><%= escape(profile.getBio()) %></textarea>
                 <label for="profile-department">部门</label>
-                <input id="profile-department" name="department" maxlength="60" placeholder="选填" value="<%= escape(profile.department) %>">
+                <input id="profile-department" name="department" maxlength="60" placeholder="选填" value="<%= escape(profile.getDepartment()) %>">
                 <label for="profile-phone">手机号</label>
-                <input id="profile-phone" name="phone" type="tel" maxlength="40" autocomplete="tel" placeholder="选填" value="<%= escape(profile.phone) %>">
+                <input id="profile-phone" name="phone" type="tel" maxlength="40" autocomplete="tel" placeholder="选填" value="<%= escape(profile.getPhone()) %>">
                 <label for="profile-email">邮箱</label>
-                <input id="profile-email" name="email" type="email" maxlength="100" autocomplete="email" placeholder="选填" value="<%= escape(profile.email) %>">
+                <input id="profile-email" name="email" type="email" maxlength="100" autocomplete="email" placeholder="选填" value="<%= escape(profile.getEmail()) %>">
 
                 <div class="profile-section-title"><h2>修改密码</h2><p>不修改时留空即可。</p></div>
                 <label for="profile-current">当前密码</label>

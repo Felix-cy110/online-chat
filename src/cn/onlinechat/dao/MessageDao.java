@@ -3,7 +3,10 @@ package cn.onlinechat.dao;
 import cn.onlinechat.model.Attachment;
 import cn.onlinechat.model.ChatMessage;
 import cn.onlinechat.model.Customer;
+import cn.onlinechat.model.MessagePage;
+import cn.onlinechat.model.RecallResult;
 import cn.onlinechat.model.Room;
+import cn.onlinechat.model.RoomAttachment;
 import cn.onlinechat.model.SearchHit;
 
 import java.sql.Connection;
@@ -26,38 +29,6 @@ public final class MessageDao {
 
     public MessageDao(String jdbcUrl) {
         this.jdbcUrl = jdbcUrl;
-    }
-
-    public static final class RoomAttachment {
-        public final Attachment attachment;
-        public final String roomNo;
-
-        public RoomAttachment(Attachment attachment, String roomNo) {
-            this.attachment = attachment;
-            this.roomNo = roomNo;
-        }
-    }
-
-    public static final class RecallResult {
-        public final boolean changed;
-        public final Attachment removedAttachment;
-
-        public RecallResult(boolean changed, Attachment removedAttachment) {
-            this.changed = changed;
-            this.removedAttachment = removedAttachment;
-        }
-    }
-
-    public static final class AroundResult {
-        public final List<ChatMessage> messages;
-        public final boolean hasOlder;
-        public final boolean hasNewer;
-
-        public AroundResult(List<ChatMessage> messages, boolean hasOlder, boolean hasNewer) {
-            this.messages = messages;
-            this.hasOlder = hasOlder;
-            this.hasNewer = hasNewer;
-        }
     }
 
     public int latestId() throws SQLException {
@@ -113,7 +84,7 @@ public final class MessageDao {
                     try (PreparedStatement link = connection.prepareStatement(
                             "INSERT INTO T_MESSAGE_REPLY (MSG_ID, ORIGINAL_ID) VALUES (?, ?)")) {
                         link.setInt(1, message.getId());
-                        link.setInt(2, message.getQuote().id);
+                        link.setInt(2, message.getQuote().getId());
                         if (link.executeUpdate() != 1) throw new SQLException("回复未写入 Access");
                     }
                 }
@@ -122,10 +93,10 @@ public final class MessageDao {
                     try (PreparedStatement save = connection.prepareStatement(
                             "INSERT INTO T_ATTACHMENT (MSG_ID, STORAGE_KEY, FILE_NAME, FILE_BYTES, MEDIA_TYPE) VALUES (?, ?, ?, ?, ?)")) {
                         save.setInt(1, message.getId());
-                        save.setString(2, file.key);
-                        save.setString(3, file.name);
-                        save.setInt(4, file.size);
-                        save.setString(5, file.type);
+                        save.setString(2, file.getKey());
+                        save.setString(3, file.getName());
+                        save.setInt(4, file.getSize());
+                        save.setString(5, file.getType());
                         if (save.executeUpdate() != 1) throw new SQLException("附件信息未写入 Access");
                     }
                 }
@@ -401,7 +372,7 @@ public final class MessageDao {
         return messages;
     }
 
-    public AroundResult readAround(String roomNo, String viewerAccount, int targetId, int halfSize) throws SQLException {
+    public MessagePage readAround(String roomNo, String viewerAccount, int targetId, int halfSize, int latestId) throws SQLException {
         List<ChatMessage> beforeAndTarget = readSlice(roomNo, viewerAccount, targetId, "<=", false, halfSize + 1);
         boolean hasOlder = beforeAndTarget.size() > halfSize;
         if (hasOlder) beforeAndTarget.remove(halfSize);
@@ -412,7 +383,7 @@ public final class MessageDao {
         if (hasNewer) afterTarget.remove(halfSize);
 
         beforeAndTarget.addAll(afterTarget);
-        return new AroundResult(beforeAndTarget, hasOlder, hasNewer);
+        return new MessagePage(beforeAndTarget, hasOlder, hasNewer, latestId);
     }
 
     private List<ChatMessage> readSlice(String roomNo, String viewerAccount, int boundaryId,
@@ -528,9 +499,9 @@ public final class MessageDao {
                             currentName == null ? rows.getString("SENDER_NAME") : currentName);
                     hits.add(new SearchHit(
                             rows.getInt("MSG_ID"),
-                            channel.roomNo,
-                            channel.type,
-                            channel.name,
+                            channel.getRoomNo(),
+                            channel.getType(),
+                            channel.getName(),
                             sender,
                             rows.getString("MSG_BODY"),
                             rows.getString("FILE_NAME"),

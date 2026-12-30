@@ -1,8 +1,7 @@
 package cn.onlinechat.web;
 
-import cn.onlinechat.dao.CustomerDao;
+import cn.onlinechat.config.ApplicationConfig;
 import cn.onlinechat.model.Customer;
-import cn.onlinechat.service.ChatRoom;
 
 import javax.servlet.Filter;
 import javax.servlet.FilterChain;
@@ -15,6 +14,7 @@ import javax.servlet.annotation.WebFilter;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
+
 import java.io.IOException;
 import java.sql.SQLException;
 
@@ -32,11 +32,11 @@ public class AuthFilter implements Filter {
         Customer customer = session == null ? null : (Customer) session.getAttribute("customer");
         String path = httpRequest.getServletPath();
         ServletContext context = httpRequest.getServletContext();
-        ChatRoom chatRoom = (ChatRoom) context.getAttribute(AppContextListener.CHAT_ROOM);
+        ApplicationConfig services = AppContextListener.services(context);
         boolean kicked = false;
-        if (session != null && customer != null && chatRoom != null
-                && !chatRoom.isSessionActive(session.getId(), customer.getAccount())) {
-            kicked = chatRoom.isDisplaced(session.getId());
+        if (session != null && customer != null && services != null
+                && !services.presence().isSessionActive(session.getId(), customer.getAccount())) {
+            kicked = services.presence().isDisplaced(session.getId());
             try {
                 session.invalidate();
             } catch (IllegalStateException ignored) { }
@@ -45,19 +45,18 @@ public class AuthFilter implements Filter {
         }
         if (customer == null) {
             String requestedSid = httpRequest.getRequestedSessionId();
-            if (requestedSid != null && chatRoom != null && chatRoom.isDisplaced(requestedSid)) {
+            if (requestedSid != null && services != null && services.presence().isDisplaced(requestedSid)) {
                 kicked = true;
             }
         }
         if (customer == null && !"/logoutAction".equals(path)) {
             String token = LoginCookies.read(httpRequest);
             if (token != null) {
-                CustomerDao customerDao = (CustomerDao) context.getAttribute(AppContextListener.CUSTOMER_DAO);
                 try {
-                    Customer restored = customerDao.findCustomerByToken(token);
+                    Customer restored = services.customers().findCustomerByToken(token);
                     if (restored != null) {
                         HttpSession newSession = httpRequest.getSession(true);
-                        if (chatRoom.restoreByToken(newSession.getId(), restored, token)) {
+                        if (services.presence().restoreByToken(newSession.getId(), restored, token)) {
                             newSession.setAttribute("customer", restored);
                             customer = restored;
                             kicked = false;

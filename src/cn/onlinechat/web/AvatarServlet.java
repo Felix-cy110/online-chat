@@ -1,13 +1,14 @@
 package cn.onlinechat.web;
 
+import cn.onlinechat.config.UploadConfig;
 import cn.onlinechat.model.Customer;
-import cn.onlinechat.service.AvatarStore;
+import cn.onlinechat.model.Profile;
 
 import javax.servlet.annotation.WebServlet;
-import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,17 +17,10 @@ import java.nio.file.Path;
 import java.sql.SQLException;
 
 @WebServlet("/avatar")
-public class AvatarServlet extends HttpServlet {
-    private AvatarStore store;
-
-    @Override
-    public void init() {
-        store = (AvatarStore) getServletContext().getAttribute(AppContextListener.AVATAR_STORE);
-    }
-
+public class AvatarServlet extends BaseServlet {
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
-        Path file = store.resolveFile(request.getParameter("k"));
+        Path file = services.avatars().resolveFile(request.getParameter("k"));
         if (file == null || !Files.isRegularFile(file)) {
             response.sendError(HttpServletResponse.SC_NOT_FOUND);
             return;
@@ -57,22 +51,22 @@ public class AvatarServlet extends HttpServlet {
         String action = request.getParameter("action");
         try {
             if ("reset".equals(action)) {
-                store.clear(viewer.getAccount());
+                services.avatars().clear(viewer.getAccount());
                 response.setStatus(HttpServletResponse.SC_NO_CONTENT);
                 return;
             }
             if ("upload".equals(action)) {
                 long declared = request.getContentLengthLong();
-                if (declared > AvatarStore.MAX_UPLOAD_BYTES) {
+                if (declared > UploadConfig.MAX_AVATAR_BYTES) {
                     sendTextError(response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "头像图片不能超过 5 MB。");
                     return;
                 }
-                byte[] bytes = readLimited(request.getInputStream(), AvatarStore.MAX_UPLOAD_BYTES);
+                byte[] bytes = readLimited(request.getInputStream(), UploadConfig.MAX_AVATAR_BYTES);
                 if (bytes == null) {
                     sendTextError(response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "头像图片不能超过 5 MB。");
                     return;
                 }
-                String url = store.save(viewer.getAccount(), bytes);
+                String url = services.avatars().save(viewer.getAccount(), bytes);
                 response.setStatus(HttpServletResponse.SC_OK);
                 response.setContentType("text/plain;charset=UTF-8");
                 response.getWriter().write(url);
@@ -98,11 +92,5 @@ public class AvatarServlet extends HttpServlet {
             out.write(buffer, 0, read);
         }
         return out.toByteArray();
-    }
-
-    private void sendTextError(HttpServletResponse response, int status, String message) throws IOException {
-        response.setStatus(status);
-        response.setContentType("text/plain;charset=UTF-8");
-        response.getWriter().write(message == null ? "" : message);
     }
 }

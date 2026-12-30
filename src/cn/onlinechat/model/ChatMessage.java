@@ -2,7 +2,7 @@ package cn.onlinechat.model;
 
 import java.time.Instant;
 
-public class ChatMessage {
+public final class ChatMessage {
     private final int id;
     private final Customer sender;
     private final String text;
@@ -39,10 +39,10 @@ public class ChatMessage {
     public boolean isRecalled() { return recalled; }
 
     public static final class Quote {
-        public final int id;
-        public final String name;
-        public final String text;
-        public final boolean recalled;
+        private final int id;
+        private final String name;
+        private final String text;
+        private final boolean recalled;
 
         public Quote(int id, String name, String text) {
             this(id, name, text, false);
@@ -54,5 +54,10 @@ public class ChatMessage {
             this.text = text;
             this.recalled = recalled;
         }
+
+        public int getId() { return id; }
+        public String getName() { return name; }
+        public String getText() { return text; }
+        public boolean isRecalled() { return recalled; }
     }
 }

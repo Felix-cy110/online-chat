@@ -1,47 +1,17 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.ChatMessage,cn.onlinechat.model.Room,cn.onlinechat.service.ChatRoom,cn.onlinechat.web.AppContextListener,java.net.URLEncoder,java.time.ZoneId,java.time.format.DateTimeFormatter,java.util.List,java.util.Set,java.util.UUID" %>
+<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.ChatMessage,cn.onlinechat.model.Room,cn.onlinechat.utils.UrlUtils,java.time.ZoneId,java.time.format.DateTimeFormatter" %>
 <%@ include file="/WEB-INF/html.jspf" %>
 <%@ include file="/WEB-INF/avatar.jspf" %>
 <%
     Customer customer = (Customer) session.getAttribute("customer");
-    if (customer == null) { response.sendRedirect(request.getContextPath() + "/loginForm.jsp"); return; }
-    ChatRoom chatRoom = (ChatRoom) application.getAttribute(AppContextListener.CHAT_ROOM);
-    String roomNo = ChatRoom.normalizeRoomNo(request.getParameter("room"));
-    ChatRoom.AccessResult access = chatRoom.checkAccess(roomNo, customer.getAccount());
-    if (!access.allowed) {
-        session.setAttribute("roomNotice", access.message);
-        response.sendRedirect(request.getContextPath() + "/chatForm.jsp");
-        return;
-    }
-    Room currentRoomObj = access.room;
+    String roomNo = (String) request.getAttribute("currentRoom");
+    Room currentRoomObj = (Room) request.getAttribute("currentRoomObj");
     boolean isOwner = currentRoomObj.isOwner(customer.getAccount());
     boolean isDm = currentRoomObj.isDm();
     boolean isCustomRoom = currentRoomObj.isCustomRoom();
-    Set<String> onlineAccounts = chatRoom.getOnlineAccounts();
-    boolean peerOnline = isDm && onlineAccounts.contains(currentRoomObj.peerAccount);
-    session.setAttribute("activeRoom", roomNo);
+    boolean peerOnline = Boolean.TRUE.equals(request.getAttribute("peerOnline"));
     String roomToken = (String) session.getAttribute("roomToken");
-    if (roomToken == null) {
-        roomToken = UUID.randomUUID().toString();
-        session.setAttribute("roomToken", roomToken);
-    }
-    String roomNotice = (String) session.getAttribute("roomNotice");
-    if (roomNotice != null) {
-        session.removeAttribute("roomNotice");
-        if (request.getAttribute("error") == null && request.getAttribute("notice") == null) {
-            request.setAttribute("notice", roomNotice);
-        }
-    }
-    request.setAttribute("currentRoom", roomNo);
-    request.setAttribute("currentRoomObj", currentRoomObj);
-    request.setAttribute("myDms", chatRoom.listUserDms(customer.getAccount(), roomNo));
-    request.setAttribute("onlineAccounts", onlineAccounts);
-    List<Room> myRooms = chatRoom.listUserRooms(customer.getAccount());
-    request.setAttribute("myRooms", myRooms);
-    request.setAttribute("roomUnreadCounts", chatRoom.unreadCountsForRooms(customer.getAccount(), myRooms, roomNo));
-    request.setAttribute("pendingCounts", chatRoom.pendingRequestCountsForOwner(customer.getAccount()));
-    request.setAttribute("myApplications", chatRoom.listUserApplications(customer.getAccount()));
-    String encodedRoom = URLEncoder.encode(roomNo, "UTF-8");
+    String encodedRoom = UrlUtils.encode(roomNo);
     String rawJump = request.getParameter("jump");
     String jumpParam = "";
     if (rawJump != null && rawJump.trim().matches("[1-9][0-9]{0,9}")) {
@@ -57,7 +27,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><%= escape(currentRoomObj.name) %> · 在线交流系统</title>
+    <title><%= escape(currentRoomObj.getName()) %> · 在线交流系统</title>
     <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/style.css?v=avatar1">
     <script defer src="${pageContext.request.contextPath}/assets/profile.js?v=kick1"></script>
     <script defer src="${pageContext.request.contextPath}/assets/mentions.js?v=avatar1"></script>
@@ -72,9 +42,9 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
         </button>
         <% if (isDm) {
-            Customer peerCustomer = new Customer(currentRoomObj.peerAccount, currentRoomObj.name); %>
+            Customer peerCustomer = new Customer(currentRoomObj.getPeerAccount(), currentRoomObj.getName()); %>
         <span class="dm-header-avatar<%= peerOnline ? " is-online" : "" %>"><%= avatar(peerCustomer) %></span>
-        <h1 id="room-title" class="dm-title"><%= escape(currentRoomObj.name) %></h1>
+        <h1 id="room-title" class="dm-title"><%= escape(currentRoomObj.getName()) %></h1>
         <span class="dm-tag">私聊</span>
         <span id="dm-peer-status" class="dm-status <%= peerOnline ? "online" : "offline" %>"><%= peerOnline ? "在线" : "离线" %></span>
         <% } else { %>
@@ -83,15 +53,15 @@
             <path d="M8 13a5 5 0 0 1 5-5h10a5 5 0 0 1 5 5v7a5 5 0 0 1-5 5h-6l-6 4v-4.4A5 5 0 0 1 8 20Z" fill="white"/>
             <path d="M13 14h10m-10 5h6" stroke="#3370ff" stroke-width="2" stroke-linecap="round"/>
         </svg>
-        <h1 id="room-title"><%= escape(currentRoomObj.name) %></h1>
+        <h1 id="room-title"><%= escape(currentRoomObj.getName()) %></h1>
         <% } %>
         <% if (isCustomRoom) { %>
         <button type="button" class="room-code" data-room="<%= escape(roomNo) %>" title="点击复制房间号">房间号 <%= escape(roomNo) %></button>
         <button type="button" id="open-room-info" class="ghost-btn">房间信息</button>
         <% if (isOwner) { %>
-        <button type="button" id="dissolve-room" class="danger-btn" data-room="<%= escape(roomNo) %>" data-name="<%= escape(currentRoomObj.name) %>">注销房间</button>
+        <button type="button" id="dissolve-room" class="danger-btn" data-room="<%= escape(roomNo) %>" data-name="<%= escape(currentRoomObj.getName()) %>">注销房间</button>
         <% } else { %>
-        <button type="button" id="leave-room" class="ghost-btn" data-room="<%= escape(roomNo) %>" data-name="<%= escape(currentRoomObj.name) %>">退出房间</button>
+        <button type="button" id="leave-room" class="ghost-btn" data-room="<%= escape(roomNo) %>" data-name="<%= escape(currentRoomObj.getName()) %>">退出房间</button>
         <% } } %>
         <button type="button" id="open-search" class="search-trigger" title="全局搜索聊天记录 (⌘K / Ctrl+K)" aria-label="全局搜索聊天记录">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -117,9 +87,9 @@
             </div>
         </aside>
         <% if (isCustomRoom) { %>
-        <div class="room-banner" id="room-banner" <%= currentRoomObj.announcement.isEmpty() ? "hidden" : "" %>>
+        <div class="room-banner" id="room-banner" <%= currentRoomObj.getAnnouncement().isEmpty() ? "hidden" : "" %>>
             <span class="banner-tag">公告</span>
-            <span id="room-banner-text"><%= escape(currentRoomObj.announcement) %></span>
+            <span id="room-banner-text"><%= escape(currentRoomObj.getAnnouncement()) %></span>
             <button type="button" class="banner-detail" id="open-banner-info">详情</button>
         </div>
         <% } %>
@@ -140,14 +110,14 @@
                     <button type="button" class="remove" title="移除附件" aria-label="移除附件">×</button>
                 </div>
             </template>
-            <input type="hidden" name="replyTo" value="<%= quote == null ? "" : quote.id %>">
+            <input type="hidden" name="replyTo" value="<%= quote == null ? "" : quote.getId() %>">
             <div id="reply-preview" <%= quote == null ? "hidden" : "" %>>
-                <span aria-live="polite"><%= quote == null ? "" : "回复 " + escape(quote.name) + "：" + escape(quote.text) %></span>
+                <span aria-live="polite"><%= quote == null ? "" : "回复 " + escape(quote.getName()) + "：" + escape(quote.getText()) %></span>
                 <button type="button" title="取消回复" aria-label="取消回复">×</button>
             </div>
             <div class="message-input">
                 <div id="mentions" role="listbox" aria-label="选择要提及的成员" hidden></div>
-                <textarea aria-label="输入聊天信息" name="msg" maxlength="500" placeholder="<%= isDm ? "发给 " + escape(currentRoomObj.name) + " 的私聊消息，支持粘贴图片和文件" : "输入消息，使用 @ 提及成员，或粘贴图片和文件" %>"
+                <textarea aria-label="输入聊天信息" name="msg" maxlength="500" placeholder="<%= isDm ? "发给 " + escape(currentRoomObj.getName()) + " 的私聊消息，支持粘贴图片和文件" : "输入消息，使用 @ 提及成员，或粘贴图片和文件" %>"
                           aria-autocomplete="list" aria-controls="mentions" aria-haspopup="listbox"
                           autocomplete="off" rows="2" required autofocus><%= escape((String) request.getAttribute("draft")) %></textarea>
             </div>
@@ -235,12 +205,12 @@
 <dialog id="room-info-dialog" class="room-dialog" aria-labelledby="room-info-title">
     <h2 id="room-info-title">房间信息</h2>
     <dl class="room-info-dl">
-        <div><dt>房间名称</dt><dd id="info-room-name"><%= escape(currentRoomObj.name) %></dd></div>
-        <div><dt>房间号</dt><dd><%= escape(currentRoomObj.roomNo) %></dd></div>
-        <div><dt>房主</dt><dd><%= escape(currentRoomObj.ownerName) %> <small>(<%= escape(currentRoomObj.ownerAccount) %>)</small></dd></div>
-        <div><dt>创建时间</dt><dd><%= roomTimeFmt.format(currentRoomObj.createdAt) %></dd></div>
-        <div><dt>房间简介</dt><dd id="info-room-desc" class="pre-text"><%= currentRoomObj.description.isEmpty() ? "暂无房间简介" : escape(currentRoomObj.description) %></dd></div>
-        <div><dt>房间公告</dt><dd id="info-room-announcement" class="pre-text"><%= currentRoomObj.announcement.isEmpty() ? "暂无房间公告" : escape(currentRoomObj.announcement) %></dd></div>
+        <div><dt>房间名称</dt><dd id="info-room-name"><%= escape(currentRoomObj.getName()) %></dd></div>
+        <div><dt>房间号</dt><dd><%= escape(currentRoomObj.getRoomNo()) %></dd></div>
+        <div><dt>房主</dt><dd><%= escape(currentRoomObj.getOwnerName()) %> <small>(<%= escape(currentRoomObj.getOwnerAccount()) %>)</small></dd></div>
+        <div><dt>创建时间</dt><dd><%= roomTimeFmt.format(currentRoomObj.getCreatedAt()) %></dd></div>
+        <div><dt>房间简介</dt><dd id="info-room-desc" class="pre-text"><%= currentRoomObj.getDescription().isEmpty() ? "暂无房间简介" : escape(currentRoomObj.getDescription()) %></dd></div>
+        <div><dt>房间公告</dt><dd id="info-room-announcement" class="pre-text"><%= currentRoomObj.getAnnouncement().isEmpty() ? "暂无房间公告" : escape(currentRoomObj.getAnnouncement()) %></dd></div>
     </dl>
     <div class="dialog-actions">
         <button type="button" class="secondary dialog-cancel">关闭</button>
@@ -259,11 +229,11 @@
         <label for="edit-room-no">房间号</label>
         <input id="edit-room-no" value="<%= escape(roomNo) %>" disabled>
         <label for="edit-room-name">房间名称</label>
-        <input id="edit-room-name" name="name" maxlength="30" required value="<%= escape(currentRoomObj.name) %>">
+        <input id="edit-room-name" name="name" maxlength="30" required value="<%= escape(currentRoomObj.getName()) %>">
         <label for="edit-room-desc">房间简介</label>
-        <textarea id="edit-room-desc" name="description" maxlength="200" rows="3" placeholder="介绍一下房间用途（最多 200 字）"><%= escape(currentRoomObj.description) %></textarea>
+        <textarea id="edit-room-desc" name="description" maxlength="200" rows="3" placeholder="介绍一下房间用途（最多 200 字）"><%= escape(currentRoomObj.getDescription()) %></textarea>
         <label for="edit-room-announcement">房间公告</label>
-        <textarea id="edit-room-announcement" name="announcement" maxlength="500" rows="4" placeholder="留空表示不显示公告（最多 500 字）"><%= escape(currentRoomObj.announcement) %></textarea>
+        <textarea id="edit-room-announcement" name="announcement" maxlength="500" rows="4" placeholder="留空表示不显示公告（最多 500 字）"><%= escape(currentRoomObj.getAnnouncement()) %></textarea>
         <div class="dialog-actions">
             <button type="button" class="secondary dialog-cancel">取消</button>
             <button type="submit">保存修改</button>

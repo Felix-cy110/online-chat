@@ -1,40 +1,35 @@
 package cn.onlinechat.web;
 
-import cn.onlinechat.dao.CustomerDao;
 import cn.onlinechat.model.Customer;
-import cn.onlinechat.service.ChatRoom;
+import cn.onlinechat.utils.TextUtils;
 
 import javax.servlet.ServletException;
 import javax.servlet.annotation.WebServlet;
-import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
+
 import java.io.IOException;
-import java.time.Instant;
 import java.util.List;
 
 @WebServlet("/loginAction")
-public class LoginServlet extends HttpServlet {
+public class LoginServlet extends BaseServlet {
     @Override
     protected void doPost(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
         request.setCharacterEncoding("UTF-8");
-        String account = trim(request.getParameter("account"));
-        String password = request.getParameter("password");
+        String account = TextUtils.trimToEmpty(request.getParameter("account"));
+        String password = TextUtils.orEmpty(request.getParameter("password"));
         try {
-            CustomerDao customerDao = (CustomerDao) getServletContext().getAttribute(AppContextListener.CUSTOMER_DAO);
-            Customer customer = customerDao.authenticate(account, password == null ? "" : password);
+            Customer customer = services.customers().authenticate(account, password);
             if (customer == null) {
                 request.setAttribute("error", "账号或密码不正确，请重试。");
                 request.getRequestDispatcher("/loginForm.jsp").forward(request, response);
                 return;
             }
-            String token = customerDao.issueLoginToken(customer.getAccount(),
-                    Instant.now().plusSeconds(LoginCookies.MAX_AGE_SECONDS));
+            String token = services.customers().issueLoginToken(customer.getAccount());
             HttpSession session = request.getSession(true);
             session.setAttribute("customer", customer);
-            ChatRoom room = (ChatRoom) getServletContext().getAttribute(AppContextListener.CHAT_ROOM);
-            List<String> displaced = room.join(session.getId(), customer, token);
+            List<String> displaced = services.presence().join(session.getId(), customer, token);
             for (String oldSessionId : displaced) {
                 SessionCleanupListener.invalidateQuietly(oldSessionId);
             }
@@ -44,6 +39,4 @@ public class LoginServlet extends HttpServlet {
             throw new ServletException("登录失败", exception);
         }
     }
-
-    private String trim(String value) { return value == null ? "" : value.trim(); }
 }

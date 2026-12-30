@@ -5,12 +5,15 @@ import cn.onlinechat.model.Profile;
 
 import java.security.SecureRandom;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.DriverManager;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 public class CustomerDao {
@@ -66,7 +69,7 @@ public class CustomerDao {
     }
 
     public synchronized boolean saveProfile(Profile profile, String currentPassword, String newPassword) throws SQLException {
-        String account = profile.account;
+        String account = profile.getAccount();
         try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
             connection.setAutoCommit(false);
             try {
@@ -87,7 +90,7 @@ public class CustomerDao {
                         ? "UPDATE T_CUSTOMER SET CNAME = ?, [PASSWORD] = ? WHERE ACCOUNT = ?"
                         : "UPDATE T_CUSTOMER SET CNAME = ? WHERE ACCOUNT = ?";
                 try (PreparedStatement update = connection.prepareStatement(customerSql)) {
-                    update.setString(1, profile.name);
+                    update.setString(1, profile.getName());
                     if (changePassword) update.setString(2, newPassword);
                     update.setString(changePassword ? 3 : 2, account);
                     if (update.executeUpdate() != 1) throw new SQLException("账号未能更新");
@@ -102,10 +105,10 @@ public class CustomerDao {
                         ? "UPDATE T_PROFILE SET BIO = ?, DEPARTMENT = ?, PHONE = ?, EMAIL = ? WHERE ACCOUNT = ?"
                         : "INSERT INTO T_PROFILE (BIO, DEPARTMENT, PHONE, EMAIL, ACCOUNT) VALUES (?, ?, ?, ?, ?)";
                 try (PreparedStatement update = connection.prepareStatement(sql)) {
-                    update.setString(1, profile.bio);
-                    update.setString(2, profile.department);
-                    update.setString(3, profile.phone);
-                    update.setString(4, profile.email);
+                    update.setString(1, profile.getBio());
+                    update.setString(2, profile.getDepartment());
+                    update.setString(3, profile.getPhone());
+                    update.setString(4, profile.getEmail());
                     update.setString(5, account);
                     if (update.executeUpdate() != 1) throw new SQLException("个人资料未能保存");
                 }
@@ -207,5 +210,18 @@ public class CustomerDao {
             delete.setTimestamp(1, Timestamp.from(Instant.now()));
             delete.executeUpdate();
         }
+    }
+
+    public List<Customer> listMembers() throws SQLException {
+        List<Customer> members = new ArrayList<>();
+        String sql = "SELECT ACCOUNT, CNAME FROM T_CUSTOMER ORDER BY ACCOUNT";
+        try (Connection connection = DriverManager.getConnection(jdbcUrl);
+             Statement statement = connection.createStatement();
+             ResultSet rows = statement.executeQuery(sql)) {
+            while (rows.next()) {
+                members.add(new Customer(rows.getString("ACCOUNT"), rows.getString("CNAME")));
+            }
+        }
+        return members;
     }
 }

@@ -1,21 +1,18 @@
 package cn.onlinechat.model;
 
+import cn.onlinechat.enums.RoomRequestStatus;
+
 import java.time.Instant;
 
 public final class RoomRequest {
-    public static final String STATUS_PENDING = "PENDING";
-    public static final String STATUS_APPROVED = "APPROVED";
-    public static final String STATUS_REJECTED = "REJECTED";
-    public static final String STATUS_KICKED = "KICKED";
+    private final String roomNo;
+    private final String roomName;
+    private final String account;
+    private final String name;
+    private final RoomRequestStatus status;
+    private final Instant requestedAt;
 
-    public final String roomNo;
-    public final String roomName;
-    public final String account;
-    public final String name;
-    public final String status;
-    public final Instant requestedAt;
-
-    public RoomRequest(String roomNo, String roomName, String account, String name, String status, Instant requestedAt) {
+    public RoomRequest(String roomNo, String roomName, String account, String name, RoomRequestStatus status, Instant requestedAt) {
         this.roomNo = roomNo;
         this.roomName = roomName == null ? roomNo : roomName;
         this.account = account;
@@ -23,4 +20,11 @@ public final class RoomRequest {
         this.status = status;
         this.requestedAt = requestedAt;
     }
+
+    public String getRoomNo() { return roomNo; }
+    public String getRoomName() { return roomName; }
+    public String getAccount() { return account; }
+    public String getName() { return name; }
+    public RoomRequestStatus getStatus() { return status; }
+    public Instant getRequestedAt() { return requestedAt; }
 }

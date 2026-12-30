@@ -1,43 +1,59 @@
 package cn.onlinechat.model;
 
+import cn.onlinechat.enums.RoomStatus;
+import cn.onlinechat.utils.TextUtils;
+
 import java.time.Instant;
 
 public final class Room {
     public static final String PUBLIC_NO = "public";
     public static final String DM_PREFIX = "dm_";
-    public static final String STATUS_ACTIVE = "ACTIVE";
-    public static final String STATUS_CLOSED = "CLOSED";
 
-    public final String roomNo;
-    public final String name;
-    public final String ownerAccount;
-    public final String ownerName;
-    public final Instant createdAt;
-    public final String status;
-    public final String description;
-    public final String announcement;
-    public final String peerAccount;
+    private final String roomNo;
+    private final String name;
+    private final String ownerAccount;
+    private final String ownerName;
+    private final Instant createdAt;
+    private final RoomStatus status;
+    private final String description;
+    private final String announcement;
+    private final String peerAccount;
 
-    public Room(String roomNo, String name, String ownerAccount, String ownerName, Instant createdAt, String status) {
+    public Room(String roomNo, String name, String ownerAccount, String ownerName, Instant createdAt, RoomStatus status) {
         this(roomNo, name, ownerAccount, ownerName, createdAt, status, "", "", "");
     }
 
-    public Room(String roomNo, String name, String ownerAccount, String ownerName, Instant createdAt, String status,
+    public Room(String roomNo, String name, String ownerAccount, String ownerName, Instant createdAt, RoomStatus status,
                 String description, String announcement) {
         this(roomNo, name, ownerAccount, ownerName, createdAt, status, description, announcement, "");
     }
 
-    public Room(String roomNo, String name, String ownerAccount, String ownerName, Instant createdAt, String status,
+    public Room(String roomNo, String name, String ownerAccount, String ownerName, Instant createdAt, RoomStatus status,
                 String description, String announcement, String peerAccount) {
         this.roomNo = roomNo;
         this.name = name;
-        this.ownerAccount = ownerAccount == null ? "" : ownerAccount;
-        this.ownerName = ownerName == null ? "" : ownerName;
+        this.ownerAccount = TextUtils.orEmpty(ownerAccount);
+        this.ownerName = TextUtils.orEmpty(ownerName);
         this.createdAt = createdAt;
         this.status = status;
-        this.description = description == null ? "" : description;
-        this.announcement = announcement == null ? "" : announcement;
-        this.peerAccount = peerAccount == null ? "" : peerAccount;
+        this.description = TextUtils.orEmpty(description);
+        this.announcement = TextUtils.orEmpty(announcement);
+        this.peerAccount = TextUtils.orEmpty(peerAccount);
+    }
+
+    public String getRoomNo() { return roomNo; }
+    public String getName() { return name; }
+    public String getOwnerAccount() { return ownerAccount; }
+    public String getOwnerName() { return ownerName; }
+    public Instant getCreatedAt() { return createdAt; }
+    public RoomStatus getStatus() { return status; }
+    public String getDescription() { return description; }
+    public String getAnnouncement() { return announcement; }
+    public String getPeerAccount() { return peerAccount; }
+
+    public static String normalizeRoomNo(String roomNo) {
+        String trimmed = TextUtils.trimToEmpty(roomNo);
+        return trimmed.isEmpty() ? PUBLIC_NO : trimmed;
     }
 
     public static boolean isDmNo(String roomNo) {
@@ -57,7 +73,7 @@ public final class Room {
     }
 
     public boolean isActive() {
-        return STATUS_ACTIVE.equals(status);
+        return status == RoomStatus.ACTIVE;
     }
 
     public boolean isOwner(String account) {
@@ -65,10 +81,10 @@ public final class Room {
     }
 
     public static Room publicRoom() {
-        return new Room(PUBLIC_NO, "公共聊天室", "", "", Instant.EPOCH, STATUS_ACTIVE);
+        return new Room(PUBLIC_NO, "公共聊天室", "", "", Instant.EPOCH, RoomStatus.ACTIVE);
     }
 
     public static Room dmRoom(String dmNo, Customer peer, Instant createdAt) {
-        return new Room(dmNo, peer.getName(), "", "", createdAt, STATUS_ACTIVE, "", "", peer.getAccount());
+        return new Room(dmNo, peer.getName(), "", "", createdAt, RoomStatus.ACTIVE, "", "", peer.getAccount());
     }
 }

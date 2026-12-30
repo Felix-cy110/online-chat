@@ -1,15 +1,17 @@
 package cn.onlinechat.web;
 
+import cn.onlinechat.config.ApplicationConfig;
 import cn.onlinechat.model.Customer;
-import cn.onlinechat.service.ChatRoom;
-import cn.onlinechat.service.AttachmentStore;
-import java.io.IOException;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
+import cn.onlinechat.service.AttachmentService;
+
 import javax.servlet.annotation.WebListener;
 import javax.servlet.http.HttpSession;
 import javax.servlet.http.HttpSessionEvent;
 import javax.servlet.http.HttpSessionListener;
+
+import java.io.IOException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 @WebListener
 public class SessionCleanupListener implements HttpSessionListener {
@@ -33,7 +35,7 @@ public class SessionCleanupListener implements HttpSessionListener {
     @Override
     public void sessionDestroyed(HttpSessionEvent event) {
         ACTIVE_SESSIONS.remove(event.getSession().getId());
-        AttachmentStore.Upload upload = (AttachmentStore.Upload) event.getSession().getAttribute(AttachmentServlet.PENDING);
+        AttachmentService.Upload upload = (AttachmentService.Upload) event.getSession().getAttribute(AttachmentServlet.PENDING);
         if (upload != null) {
             try {
                 upload.cancel();
@@ -42,9 +44,9 @@ public class SessionCleanupListener implements HttpSessionListener {
             }
         }
         Customer customer = (Customer) event.getSession().getAttribute("customer");
-        Object room = event.getSession().getServletContext().getAttribute(AppContextListener.CHAT_ROOM);
-        if (customer != null && room instanceof ChatRoom) {
-            ((ChatRoom) room).leave(event.getSession().getId());
+        ApplicationConfig services = AppContextListener.services(event.getSession().getServletContext());
+        if (customer != null && services != null) {
+            services.presence().leave(event.getSession().getId());
         }
     }
 }

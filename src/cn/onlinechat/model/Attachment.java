@@ -4,10 +4,10 @@ import java.util.Locale;
 import java.util.UUID;
 
 public final class Attachment {
-    public final String key;
-    public final String name;
-    public final int size;
-    public final String type;
+    private final String key;
+    private final String name;
+    private final int size;
+    private final String type;
 
     public Attachment(String key, String name, int size, String type) {
         this.key = UUID.fromString(key).toString();
@@ -15,6 +15,11 @@ public final class Attachment {
         this.size = size;
         this.type = type;
     }
+
+    public String getKey() { return key; }
+    public String getName() { return name; }
+    public int getSize() { return size; }
+    public String getType() { return type; }
 
     public boolean isImage() {
         return "image/png".equals(type) || "image/jpeg".equals(type) || "image/gif".equals(type);

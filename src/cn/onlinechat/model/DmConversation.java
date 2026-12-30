@@ -1,18 +1,20 @@
 package cn.onlinechat.model;
 
+import cn.onlinechat.utils.TextUtils;
+
 import java.time.Instant;
 
 public final class DmConversation {
-    public final String dmNo;
-    public final String userA;
-    public final String userB;
-    public final String peerAccount;
-    public final String peerName;
-    public final Instant createdAt;
-    public final int lastMsgId;
-    public final Instant lastMsgAt;
-    public final String lastMsgBody;
-    public final int unreadCount;
+    private final String dmNo;
+    private final String userA;
+    private final String userB;
+    private final String peerAccount;
+    private final String peerName;
+    private final Instant createdAt;
+    private final int lastMsgId;
+    private final Instant lastMsgAt;
+    private final String lastMsgBody;
+    private final int unreadCount;
 
     public DmConversation(String dmNo, String userA, String userB, String peerAccount, String peerName,
                           Instant createdAt, int lastMsgId, Instant lastMsgAt, String lastMsgBody, int unreadCount) {
@@ -24,9 +26,20 @@ public final class DmConversation {
         this.createdAt = createdAt;
         this.lastMsgId = lastMsgId;
         this.lastMsgAt = lastMsgAt;
-        this.lastMsgBody = lastMsgBody == null ? "" : lastMsgBody;
+        this.lastMsgBody = TextUtils.orEmpty(lastMsgBody);
         this.unreadCount = unreadCount;
     }
+
+    public String getDmNo() { return dmNo; }
+    public String getUserA() { return userA; }
+    public String getUserB() { return userB; }
+    public String getPeerAccount() { return peerAccount; }
+    public String getPeerName() { return peerName; }
+    public Instant getCreatedAt() { return createdAt; }
+    public int getLastMsgId() { return lastMsgId; }
+    public Instant getLastMsgAt() { return lastMsgAt; }
+    public String getLastMsgBody() { return lastMsgBody; }
+    public int getUnreadCount() { return unreadCount; }
 
     public boolean involves(String account) {
         return account != null && (userA.equals(account) || userB.equals(account));

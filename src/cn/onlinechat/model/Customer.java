@@ -1,6 +1,6 @@
 package cn.onlinechat.model;
 
-public class Customer {
+public final class Customer {
     private final String account;
     private final String name;
 

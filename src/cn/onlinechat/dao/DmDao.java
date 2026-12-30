@@ -3,6 +3,7 @@ package cn.onlinechat.dao;
 import cn.onlinechat.model.Customer;
 import cn.onlinechat.model.DmConversation;
 import cn.onlinechat.model.Room;
+import cn.onlinechat.utils.TextUtils;
 
 import java.security.SecureRandom;
 import java.sql.Connection;
@@ -24,15 +25,7 @@ public final class DmDao {
         this.jdbcUrl = jdbcUrl;
     }
 
-    public synchronized DmConversation openOrCreate(String account1, String account2) throws SQLException {
-        String a1 = account1 == null ? "" : account1.trim();
-        String a2 = account2 == null ? "" : account2.trim();
-        if (a1.isEmpty() || a2.isEmpty()) {
-            throw new IllegalArgumentException("请选择私聊对象。");
-        }
-        if (a1.equals(a2)) {
-            throw new IllegalArgumentException("不能与自己发起私聊。");
-        }
+    public synchronized DmConversation openOrCreate(String a1, String a2) throws SQLException {
         String userA = a1.compareTo(a2) < 0 ? a1 : a2;
         String userB = a1.compareTo(a2) < 0 ? a2 : a1;
 
@@ -198,7 +191,7 @@ public final class DmDao {
                 + "WHERE (d.USER_A = ? OR d.USER_B = ?) AND (d.LAST_MSG_ID > 0 OR d.DM_NO = ?) "
                 + "ORDER BY d.LAST_MSG_AT DESC, d.DM_NO ASC";
         List<DmConversation> list = new ArrayList<>();
-        String active = activeRoomNo == null ? "" : activeRoomNo;
+        String active = TextUtils.orEmpty(activeRoomNo);
         try (Connection connection = DriverManager.getConnection(jdbcUrl);
              PreparedStatement query = connection.prepareStatement(sql)) {
             query.setString(1, viewerAccount);

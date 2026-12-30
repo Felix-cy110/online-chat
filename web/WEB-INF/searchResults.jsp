@@ -1,5 +1,5 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.SearchHit,java.net.URLEncoder,java.time.ZoneId,java.time.format.DateTimeFormatter,java.util.Locale" %>
+<%@ page import="cn.onlinechat.model.Customer,cn.onlinechat.model.SearchHit,cn.onlinechat.utils.UrlUtils,java.time.ZoneId,java.time.format.DateTimeFormatter,java.util.Locale" %>
 <%@ include file="/WEB-INF/html.jspf" %>
 <%@ include file="/WEB-INF/avatar.jspf" %>
 <%!
@@ -54,42 +54,42 @@
     if (query == null) query = "";
     SearchHit.SearchPage pageData = (SearchHit.SearchPage) request.getAttribute("searchPage");
     DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
-    int count = pageData == null ? 0 : pageData.hits.size();
-    boolean hasMore = pageData != null && pageData.hasMore;
-    int lastId = count > 0 ? pageData.hits.get(count - 1).msgId : 0;
+    int count = pageData == null ? 0 : pageData.getHits().size();
+    boolean hasMore = pageData != null && pageData.hasMore();
+    int lastId = count > 0 ? pageData.getHits().get(count - 1).getMsgId() : 0;
     String ctx = request.getContextPath();
 %>
 <div class="search-meta" hidden
      data-has-more="<%= hasMore %>"
      data-last-id="<%= lastId %>"
      data-count="<%= count %>"></div>
-<% if (pageData == null || pageData.hits.isEmpty()) { %>
+<% if (pageData == null || pageData.getHits().isEmpty()) { %>
 <p class="search-empty"><%= query.isEmpty() ? "输入关键词，搜索公共聊天室、已加入房间及私聊的全部历史消息。" : "未找到包含「" + escape(query) + "」的消息。" %></p>
 <% } else {
-    for (SearchHit hit : pageData.hits) {
-        String href = ctx + "/chatForm.jsp?room=" + URLEncoder.encode(hit.roomNo, "UTF-8") + "&jump=" + hit.msgId;
-        String bodyText = hit.body;
-        if (!hit.attachmentName.isEmpty()) {
-            String prefix = hit.attachmentName;
+    for (SearchHit hit : pageData.getHits()) {
+        String href = UrlUtils.messageUrl(ctx, hit.getRoomNo(), hit.getMsgId());
+        String bodyText = hit.getBody();
+        if (!hit.getAttachmentName().isEmpty()) {
+            String prefix = hit.getAttachmentName();
             int newline = bodyText.indexOf('\n');
             if (bodyText.startsWith("[") && newline >= 0 && bodyText.substring(0, newline).contains(prefix)) {
                 bodyText = bodyText.substring(newline + 1).trim();
             }
         }
 %>
-<a class="search-result-item" href="<%= href %>" data-room="<%= escape(hit.roomNo) %>" data-msg-id="<%= hit.msgId %>">
-    <span class="search-item-avatar"><%= avatar(hit.sender) %></span>
+<a class="search-result-item" href="<%= href %>" data-room="<%= escape(hit.getRoomNo()) %>" data-msg-id="<%= hit.getMsgId() %>">
+    <span class="search-item-avatar"><%= avatar(hit.getSender()) %></span>
     <span class="search-item-body">
         <span class="search-item-top">
-            <span class="search-sender"><%= escape(hit.sender.getName()) %></span>
-            <span class="search-channel-tag type-<%= escape(hit.channelType) %>"><%= channelLabel(hit.channelType) %> · <%= escape(hit.channelName) %></span>
-            <time><%= timeFmt.format(hit.sentAt) %></time>
+            <span class="search-sender"><%= escape(hit.getSender().getName()) %></span>
+            <span class="search-channel-tag type-<%= escape(hit.getChannelType()) %>"><%= channelLabel(hit.getChannelType()) %> · <%= escape(hit.getChannelName()) %></span>
+            <time><%= timeFmt.format(hit.getSentAt()) %></time>
         </span>
         <% if (!bodyText.isEmpty()) { %>
         <span class="search-snippet"><%= highlightSnippet(bodyText, query) %></span>
         <% } %>
-        <% if (!hit.attachmentName.isEmpty()) { %>
-        <span class="search-attachment-tag">附件：<%= highlightSnippet(hit.attachmentName, query) %></span>
+        <% if (!hit.getAttachmentName().isEmpty()) { %>
+        <span class="search-attachment-tag">附件：<%= highlightSnippet(hit.getAttachmentName(), query) %></span>
         <% } %>
     </span>
 </a>

@@ -14,7 +14,7 @@
     }
 
     private String avatar(Customer user) {
-        cn.onlinechat.service.AvatarStore store = cn.onlinechat.service.AvatarStore.current();
+        cn.onlinechat.service.AvatarService store = cn.onlinechat.web.AppContextListener.services(getServletContext()).avatars();
         String url = store == null ? null : store.avatarUrl(user.getAccount());
         if (url != null) {
             return "<span class=\"avatar avatar-custom\" aria-hidden=\"true\"><img src=\"" + escape(url) + "\" alt=\"\"></span>";

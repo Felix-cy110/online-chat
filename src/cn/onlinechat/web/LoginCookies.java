@@ -1,12 +1,13 @@
 package cn.onlinechat.web;
 
+import cn.onlinechat.config.ChatConfig;
+
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
 public final class LoginCookies {
     public static final String COOKIE_NAME = "onlinechat_token";
-    public static final int MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
     private LoginCookies() { }
 
@@ -25,7 +26,7 @@ public final class LoginCookies {
     public static void write(HttpServletRequest request, HttpServletResponse response, String token) {
         Cookie cookie = new Cookie(COOKIE_NAME, token);
         cookie.setHttpOnly(true);
-        cookie.setMaxAge(MAX_AGE_SECONDS);
+        cookie.setMaxAge(ChatConfig.LOGIN_TOKEN_SECONDS);
         cookie.setPath(cookiePath(request));
         cookie.setSecure(request.isSecure());
         response.addCookie(cookie);

@@ -32,7 +32,11 @@
 
 在项目根目录执行 `make dev-gui`，自动编译 Java、部署网页并在前台启动 Tomcat。启动后访问 http://localhost:8080/online-chat/ ，按 Ctrl+C 停止。
 
-默认使用本机 `/tmp/online-chat-run` 下的 JDK 8 和 Tomcat。安装位置不同时可执行 `make dev-gui JDK8_HOME=/path/to/jdk8 TOMCAT_HOME=/path/to/tomcat`。
+默认优先使用本机 `/tmp/online-chat-run` 下的 JDK 8 和 Tomcat。找不到 Java 或 Servlet API 时，会分别查找 `~/.local/online-chat/zulu8.jdk/Contents/Home` 和 `~/.local/online-chat/tomcat`。也可执行 `make dev-gui JDK8_HOME=/path/to/jdk8 TOMCAT_HOME=/path/to/tomcat` 指定安装位置。
+
+## 回归测试
+
+执行 `make test` 编译全部 Java 源码，在临时目录创建独立的 Access 数据库和附件目录。测试覆盖文本处理、链接与 HTML 转义、注册、在线状态、房间审批、未读数、回复与撤回、个人删除、附件清理、私聊和并发分页。第二个 Java 进程会重新打开测试库，检查数据持久化和消息编号。测试结束后自动清理临时目录。
 
 ## 运行要求
 
@@ -70,21 +74,32 @@
 | ruchengguang | 123456 | 茹程广 |
 | wanghuijie | 123456 | 王挥杰 |
 
-## 目录说明
+## 后端分层
+
+`AppContextListener` 在应用启动时加载 `ApplicationConfig`，通过构造方法把 DAO 和共享状态传给各个服务实现。Servlet 负责请求参数、会话和页面跳转，通过服务接口调用业务逻辑。数据库查询和事务由 DAO 负责。
+
+在线会话、房间变更和消息写入共用一个 `ChatState`，保持全局消息编号、临时通知和已读游标的更新顺序。房间状态和申请状态沿用原 Access 库中的字符串值。聊天页和消息页仍通过 `/chatForm.jsp` 和 `/msgs.jsp` 访问，Servlet 准备好数据后转发到 `WEB-INF` 中的模板。
 
 ```text
 src/cn/onlinechat/
-  dao/       JDBC 用户查询、消息写入与分页
-  model/     用户和聊天消息
-  service/   应用级在线用户及消息状态
-  web/       Servlet、Filter 和生命周期监听器
+  config/        服务装配、数据库初始化、聊天与上传配置
+  dao/           JDBC 查询、写入和事务
+  enums/         房间状态、申请状态、申请结果和搜索范围
+  exception/     房间访问和表单校验异常
+  model/         只读业务模型、分页和操作结果
+  service/       账号、在线状态、房间、私聊、消息、搜索、头像和附件接口
+  service/impl/  服务实现、共享状态与消息分页
+  utils/         文本处理、URL 编码与链接生成、HTML 转义
+  web/           Servlet、Filter 和生命周期监听器
+test/cn/onlinechat/
+  ServiceRegressionTest.java  服务集成与重启测试
 web/
   loginForm.jsp  登录页
-  chatForm.jsp   聊天页
+  WEB-INF/chatForm.jsp   聊天页
   profile.jsp    个人资料与密码修改
   assets/profile.js  聊天成员名片
   assets/rooms.js    房间栏轮询、创建/加入弹窗与房主管理操作
-  msgs.jsp       消息分页及在线用户视图
+  WEB-INF/msgs.jsp       消息分页及在线用户视图
   assets/history.js  上翻加载历史和增量刷新
   assets/attachments.js  粘贴、拖拽、附件预览和上传队列
   WEB-INF/web.xml

@@ -1,35 +1,30 @@
 package cn.onlinechat.web;
 
+import cn.onlinechat.config.ChatConfig;
+import cn.onlinechat.config.UploadConfig;
+import cn.onlinechat.exception.RoomAccessException;
 import cn.onlinechat.model.Attachment;
 import cn.onlinechat.model.ChatMessage;
 import cn.onlinechat.model.Customer;
-import cn.onlinechat.service.AttachmentStore;
-import cn.onlinechat.service.AttachmentStore.Upload;
-import cn.onlinechat.service.ChatRoom;
+import cn.onlinechat.model.Room;
+import cn.onlinechat.service.AttachmentService.Upload;
+import cn.onlinechat.utils.TextUtils;
+import cn.onlinechat.utils.UrlUtils;
 
 import javax.servlet.ServletException;
 import javax.servlet.annotation.WebServlet;
-import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
+
 import java.io.IOException;
-import java.net.URLEncoder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
 
 @WebServlet(value = "/attachment", loadOnStartup = 1)
-public class AttachmentServlet extends HttpServlet {
+public class AttachmentServlet extends BaseServlet {
     static final String PENDING = "pendingUpload";
-    private AttachmentStore store;
-    private ChatRoom room;
-
-    @Override
-    public void init() {
-        room = (ChatRoom) getServletContext().getAttribute(AppContextListener.CHAT_ROOM);
-        store = (AttachmentStore) getServletContext().getAttribute(AppContextListener.ATTACHMENT_STORE);
-    }
 
     @Override
     protected void doPost(HttpServletRequest request, HttpServletResponse response) throws IOException {
@@ -44,10 +39,10 @@ public class AttachmentServlet extends HttpServlet {
         String action = request.getParameter("action");
         try {
             if ("start".equals(action)) {
-                String roomNo = ChatRoom.normalizeRoomNo(request.getParameter("room"));
-                room.requireAccess(roomNo, viewer.getAccount());
+                String roomNo = Room.normalizeRoomNo(request.getParameter("room"));
+                services.rooms().requireAccess(roomNo, viewer.getAccount());
                 long size = Long.parseLong(request.getParameter("size"));
-                if (size > AttachmentStore.MAX_BYTES) {
+                if (size > UploadConfig.MAX_ATTACHMENT_BYTES) {
                     response.sendError(413);
                     return;
                 }
@@ -55,32 +50,32 @@ public class AttachmentServlet extends HttpServlet {
                 synchronized (session) {
                     Upload old = (Upload) session.getAttribute(PENDING);
                     if (old != null) old.cancel();
-                    Upload next = store.new Upload(roomNo, request.getParameter("name"), (int) size);
+                    Upload next = services.attachments().start(roomNo, request.getParameter("name"), (int) size);
                     session.setAttribute(PENDING, next);
                     response.setContentType("text/plain;charset=UTF-8");
-                    response.getWriter().write(next.id);
+                    response.getWriter().write(next.getId());
                 }
                 return;
             }
 
             Upload upload = (Upload) session.getAttribute(PENDING);
-            if (upload == null || !upload.id.equals(request.getParameter("id"))) {
+            if (upload == null || !upload.getId().equals(request.getParameter("id"))) {
                 response.sendError(409);
                 return;
             }
             if ("chunk".equals(action)) {
-                room.requireAccess(upload.roomNo, viewer.getAccount());
+                services.rooms().requireAccess(upload.getRoomNo(), viewer.getAccount());
                 upload.append(Integer.parseInt(request.getParameter("offset")),
                         request.getContentLengthLong(), request.getInputStream());
             } else if ("cancel".equals(action) || "finish".equals(action)) {
                 if ("finish".equals(action)) {
-                    room.requireAccess(upload.roomNo, viewer.getAccount());
+                    services.rooms().requireAccess(upload.getRoomNo(), viewer.getAccount());
                     String target = request.getParameter("replyTo");
                     ChatMessage.Quote quote = target == null || target.isEmpty()
-                            ? null : room.quote(upload.roomNo, viewer.getAccount(), Integer.parseInt(target));
+                            ? null : services.messages().quote(upload.getRoomNo(), viewer.getAccount(), Integer.parseInt(target));
                     String caption = request.getParameter("msg");
-                    if (caption != null && caption.length() > 500) throw new IllegalArgumentException();
-                    upload.publish(room, session.getId(), caption == null ? "" : caption.trim(), quote);
+                    if (caption != null && caption.length() > ChatConfig.MAX_MESSAGE_LENGTH) throw new IllegalArgumentException();
+                    services.messages().postAttachment(session.getId(), upload, TextUtils.trimToEmpty(caption), quote);
                 } else {
                     upload.cancel();
                 }
@@ -91,7 +86,7 @@ public class AttachmentServlet extends HttpServlet {
                 throw new IllegalArgumentException();
             }
             response.setStatus(HttpServletResponse.SC_NO_CONTENT);
-        } catch (ChatRoom.RoomAccessException denied) {
+        } catch (RoomAccessException denied) {
             synchronized (session) {
                 Upload pending = (Upload) session.getAttribute(PENDING);
                 if (pending != null) {
@@ -99,9 +94,9 @@ public class AttachmentServlet extends HttpServlet {
                     session.removeAttribute(PENDING);
                 }
             }
-            session.setAttribute("roomNotice", denied.access.message);
+            session.setAttribute("roomNotice", denied.getMessage());
             response.setHeader("X-Room-Redirect", request.getContextPath() + "/chatForm.jsp");
-            response.sendError(denied.access.httpStatus);
+            response.sendError(denied.getAccess().getHttpStatus());
         } catch (IllegalArgumentException invalid) {
             response.sendError(400);
         } catch (SQLException | IOException failure) {
@@ -115,8 +110,8 @@ public class AttachmentServlet extends HttpServlet {
         Customer viewer = (Customer) request.getSession(false).getAttribute("customer");
         Attachment file;
         try {
-            file = room.attachment(Integer.parseInt(request.getParameter("id")), viewer.getAccount());
-        } catch (ChatRoom.RoomAccessException denied) {
+            file = services.messages().attachment(Integer.parseInt(request.getParameter("id")), viewer.getAccount());
+        } catch (RoomAccessException denied) {
             response.sendError(HttpServletResponse.SC_FORBIDDEN);
             return;
         } catch (NumberFormatException invalid) {
@@ -132,7 +127,7 @@ public class AttachmentServlet extends HttpServlet {
             response.sendError(404);
             return;
         }
-        Path path = store.path(file, thumb);
+        Path path = services.attachments().path(file, thumb);
         if (!Files.isRegularFile(path)) {
             response.sendError(404);
             return;
@@ -140,8 +135,8 @@ public class AttachmentServlet extends HttpServlet {
         response.setHeader("Cache-Control", "private, no-store");
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
-        response.setContentType(thumb ? "image/png" : inline ? file.type : "application/octet-stream");
-        String encoded = URLEncoder.encode(file.name, "UTF-8").replace("+", "%20");
+        response.setContentType(thumb ? "image/png" : inline ? file.getType() : "application/octet-stream");
+        String encoded = UrlUtils.encode(file.getName()).replace("+", "%20");
         response.setHeader("Content-Disposition", (inline ? "inline" : "attachment") + "; filename*=UTF-8''" + encoded);
         response.setContentLengthLong(Files.size(path));
         Files.copy(path, response.getOutputStream());
