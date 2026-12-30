@@ -2,6 +2,7 @@ package cn.onlinechat.model;
 
 import java.time.Instant;
 
+/** 聊天时间线中的一条记录。临时系统提示与普通消息共用编号序列，以发送者为空来区分。 */
 public final class ChatMessage {
     private final int id;
     private final Customer sender;
@@ -38,6 +39,7 @@ public final class ChatMessage {
     public Attachment getAttachment() { return attachment; }
     public boolean isRecalled() { return recalled; }
 
+    /** 回复中引用的原消息。这里的撤回标记属于原消息，回复本身有独立的撤回状态。 */
     public static final class Quote {
         private final int id;
         private final String name;

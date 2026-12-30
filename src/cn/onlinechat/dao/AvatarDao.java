@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 
+/** 数据库只保存账号与头像文件标识的关联，图片内容及旧文件清理由头像服务管理。 */
 public final class AvatarDao {
     private final String jdbcUrl;
 

@@ -41,6 +41,7 @@ public final class LoginCookies {
         response.addCookie(cookie);
     }
 
+    // 写入和清除必须使用相同路径，部署在根上下文时显式使用根路径。
     private static String cookiePath(HttpServletRequest request) {
         String contextPath = request.getContextPath();
         return contextPath == null || contextPath.isEmpty() ? "/" : contextPath;

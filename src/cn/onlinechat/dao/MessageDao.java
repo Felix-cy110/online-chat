@@ -24,6 +24,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+/**
+ * 读写持久消息及其关联记录。公共聊天室沿用旧库约定，通过缺少房间关联来识别。
+ * 因此写入自定义房间或私聊消息时，正文和房间关联必须在同一事务中提交。
+ */
 public final class MessageDao {
     private final String jdbcUrl;
 
@@ -218,6 +222,7 @@ public final class MessageDao {
                     insertRecall.setTimestamp(3, Timestamp.from(Instant.now()));
                     if (insertRecall.executeUpdate() != 1) throw new SQLException("撤回记录未写入 Access");
                 }
+                // 保留消息编号和发送者，便于原位置及引用处显示撤回状态，同时清空正文和附属数据。
                 try (PreparedStatement clearBody = connection.prepareStatement(
                         "UPDATE T_MESSAGE SET MSG_BODY = '' WHERE MSG_ID = ?")) {
                     clearBody.setInt(1, msgId);
@@ -244,6 +249,7 @@ public final class MessageDao {
         }
     }
 
+    // 删除标记按消息和账号保存。查询时也必须按查看者账号关联，以免影响其他成员。
     public synchronized boolean deleteForUser(String roomNo, int msgId, String account) throws SQLException {
         boolean isPublic = Room.PUBLIC_NO.equals(roomNo);
         String sqlCheck = "SELECT m.MSG_ID, del.MSG_ID AS DELETED_ID "
@@ -373,6 +379,7 @@ public final class MessageDao {
     }
 
     public MessagePage readAround(String roomNo, String viewerAccount, int targetId, int halfSize, int latestId) throws SQLException {
+        // 左半页包含目标，右半页严格排除目标。两侧各多查一条，分别判断能否继续翻页。
         List<ChatMessage> beforeAndTarget = readSlice(roomNo, viewerAccount, targetId, "<=", false, halfSize + 1);
         boolean hasOlder = beforeAndTarget.size() > halfSize;
         if (hasOlder) beforeAndTarget.remove(halfSize);
@@ -435,12 +442,14 @@ public final class MessageDao {
         if (!includePublic && (allowedChannels == null || allowedChannels.isEmpty())) {
             return new SearchHit.SearchPage(Collections.emptyList(), false);
         }
+        // 按字面内容搜索，先转义反斜杠本身，再处理 LIKE 的两个通配符。
         String escaped = keyword.toLowerCase(Locale.ROOT)
                 .replace("\\", "\\\\")
                 .replace("%", "\\%")
                 .replace("_", "\\_");
         String pattern = "%" + escaped + "%";
 
+        // 在分页前就限定可见范围。公共消息没有房间关联，需要单独匹配空房间号。
         StringBuilder scopeClause = new StringBuilder();
         boolean hasChannels = allowedChannels != null && !allowedChannels.isEmpty();
         if (includePublic && hasChannels) {

@@ -26,6 +26,7 @@ public final class DmDao {
     }
 
     public synchronized DmConversation openOrCreate(String a1, String a2) throws SQLException {
+        // 按账号固定双方的存储顺序，保证从任一端发起都能命中相同的会话和已读字段。
         String userA = a1.compareTo(a2) < 0 ? a1 : a2;
         String userB = a1.compareTo(a2) < 0 ? a2 : a1;
 
@@ -131,6 +132,7 @@ public final class DmDao {
         return members;
     }
 
+    // 双方共享最近消息编号，只有发送者的已读位置随发送动作推进。
     public synchronized void recordMessage(String dmNo, String senderAccount, int msgId, Instant sentAt) throws SQLException {
         Timestamp ts = Timestamp.from(sentAt);
         try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
@@ -179,6 +181,7 @@ public final class DmDao {
         }
     }
 
+    // 空会话只在当前打开时出现在侧栏，避免仅打开私聊就让对方看到空白会话。
     public List<DmConversation> listUserDms(String viewerAccount, String activeRoomNo) throws SQLException {
         String sql = "SELECT d.DM_NO, d.USER_A, d.USER_B, d.CREATED_AT, d.LAST_MSG_ID, d.LAST_MSG_AT, "
                 + "d.USER_A_READ_ID, d.USER_B_READ_ID, "

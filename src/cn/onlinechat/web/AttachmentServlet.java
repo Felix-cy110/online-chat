@@ -24,6 +24,7 @@ import java.sql.SQLException;
 
 @WebServlet(value = "/attachment", loadOnStartup = 1)
 public class AttachmentServlet extends BaseServlet {
+    // 一个会话只保留一个进行中的任务。新任务会取消旧任务，会话销毁时也通过此键回收临时文件。
     static final String PENDING = "pendingUpload";
 
     @Override
@@ -80,6 +81,7 @@ public class AttachmentServlet extends BaseServlet {
                     upload.cancel();
                 }
                 synchronized (session) {
+                    // 完成或取消请求可能晚于下一次上传的开始，避免误删已经替换的新任务。
                     if (session.getAttribute(PENDING) == upload) session.removeAttribute(PENDING);
                 }
             } else {

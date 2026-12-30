@@ -1,5 +1,9 @@
 package cn.onlinechat.model;
 
+/**
+ * 房间访问检查结果。拒绝访问时也可能携带房间信息，例如房间已关闭。
+ * 判断是否允许进入应使用 {@link #isAllowed()}。
+ */
 public final class AccessResult {
     private final boolean allowed;
     private final Room room;

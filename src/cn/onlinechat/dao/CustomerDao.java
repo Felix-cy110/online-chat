@@ -55,6 +55,7 @@ public class CustomerDao {
         }
     }
 
+    // 老账号可能从未填写扩展资料，左连接使这些账号仍能读到姓名并首次编辑资料。
     public Profile profile(String account) throws SQLException {
         String sql = "SELECT c.ACCOUNT, c.CNAME, p.BIO, p.DEPARTMENT, p.PHONE, p.EMAIL FROM T_CUSTOMER c "
                 + "LEFT JOIN T_PROFILE p ON c.ACCOUNT = p.ACCOUNT WHERE c.ACCOUNT = ?";
@@ -68,6 +69,7 @@ public class CustomerDao {
         }
     }
 
+    /** 姓名、扩展资料、密码和旧凭证一起提交。当前密码校验失败时回滚并返回 false。 */
     public synchronized boolean saveProfile(Profile profile, String currentPassword, String newPassword) throws SQLException {
         String account = profile.getAccount();
         try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
@@ -138,6 +140,7 @@ public class CustomerDao {
         return sb.toString();
     }
 
+    // 先清理再写入，两步共用事务，避免签发新凭证失败时连原有凭证也丢失。
     public synchronized String issueLoginToken(String account, Instant expiresAt) throws SQLException {
         try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
             connection.setAutoCommit(false);

@@ -1,5 +1,6 @@
 package cn.onlinechat.enums;
 
+/** 同一账号在一个房间中的申请状态。被移出后保留 KICKED，重新申请时可回到 PENDING。 */
 public enum RoomRequestStatus {
     PENDING, APPROVED, REJECTED, KICKED, UNKNOWN;
 

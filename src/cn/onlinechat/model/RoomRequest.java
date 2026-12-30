@@ -4,6 +4,7 @@ import cn.onlinechat.enums.RoomRequestStatus;
 
 import java.time.Instant;
 
+/** 房主审批列表和个人申请列表共用的记录，账号和姓名都指申请人。 */
 public final class RoomRequest {
     private final String roomNo;
     private final String roomName;

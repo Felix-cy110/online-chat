@@ -97,6 +97,7 @@ public class ProfileServlet extends BaseServlet {
         Customer updated = new Customer(old.getAccount(), name);
         request.getSession(false).setAttribute("customer", updated);
         services.presence().updateProfile(request.getSession(false).getId(), updated);
+        // 密码修改已提交，旧凭证也已撤销。重新签发失败只影响后续自动登录。
         if (!newPassword.isEmpty()) {
             try {
                 String token = services.customers().issueLoginToken(old.getAccount());

@@ -7,6 +7,7 @@ import javax.servlet.ServletContextEvent;
 import javax.servlet.ServletContextListener;
 import javax.servlet.annotation.WebListener;
 
+/** 在应用启动时完成数据库初始化和服务装配，成功后再将服务放入应用上下文。 */
 @WebListener
 public class AppContextListener implements ServletContextListener {
     private static final String APPLICATION = ApplicationConfig.class.getName();

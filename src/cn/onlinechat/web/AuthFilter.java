@@ -33,6 +33,7 @@ public class AuthFilter implements Filter {
         String path = httpRequest.getServletPath();
         ServletContext context = httpRequest.getServletContext();
         ApplicationConfig services = AppContextListener.services(context);
+        // 容器中的会话可能尚未过期，但其账号已经在别处重新登录，需核对在线绑定。
         boolean kicked = false;
         if (session != null && customer != null && services != null
                 && !services.presence().isSessionActive(session.getId(), customer.getAccount())) {
@@ -44,11 +45,13 @@ public class AuthFilter implements Filter {
             customer = null;
         }
         if (customer == null) {
+            // 旧会话可能已被主动销毁，仍可用浏览器带来的原会话标识判断失效原因。
             String requestedSid = httpRequest.getRequestedSessionId();
             if (requestedSid != null && services != null && services.presence().isDisplaced(requestedSid)) {
                 kicked = true;
             }
         }
+        // 退出请求直接交给注销逻辑，避免用即将删除的凭证重新触发上线。
         if (customer == null && !"/logoutAction".equals(path)) {
             String token = LoginCookies.read(httpRequest);
             if (token != null) {
@@ -87,6 +90,7 @@ public class AuthFilter implements Filter {
                 return;
             }
             String loginUrl = httpRequest.getContextPath() + "/loginForm.jsp" + (kicked ? "?kicked=1" : "");
+            // 文件和局部刷新请求返回 401，避免客户端把登录页当作图片、附件或页面片段处理。
             if ("/attachment".equals(path) || "/avatar".equals(path) || "/profileCard".equals(path) || "/roomsSidebar".equals(path)
                     || "/searchMessages".equals(path)
                     || ("/roomAction".equals(path) && "1".equals(httpRequest.getHeader("X-Chat-Action")))) {

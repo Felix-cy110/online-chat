@@ -100,6 +100,7 @@ public final class RoomDao {
         }
     }
 
+    // 访问校验会查成员表，所以建房、登记房主为成员和初始化已读位置需要一起提交。
     public synchronized Room createRoom(String customNo, String roomName, String desc, Customer owner) throws SQLException {
         Instant now = Instant.now();
         Timestamp ts = Timestamp.from(now);
@@ -238,6 +239,7 @@ public final class RoomDao {
                     return new ApplyResult(ApplyOutcome.ALREADY_PENDING, room);
                 }
                 Timestamp now = Timestamp.from(Instant.now());
+                // 每个账号在同一房间只有一条申请记录。重新申请时复用原记录并清空上次处理时间。
                 if (existingStatus != null) {
                     try (PreparedStatement update = connection.prepareStatement(
                             "UPDATE T_ROOM_REQUEST SET REQ_STATUS = ?, REQUESTED_AT = ?, HANDLED_AT = NULL "
@@ -324,6 +326,7 @@ public final class RoomDao {
                         insert.executeUpdate();
                     }
                 }
+                // 以审批通过时的最新消息作为起点，新成员仍能翻阅历史，但旧消息不会计入未读。
                 int maxMsgId = 0;
                 try (PreparedStatement maxQuery = connection.prepareStatement(
                         "SELECT MAX(MSG_ID) FROM T_ROOM_MESSAGE WHERE ROOM_NO = ?")) {
@@ -486,6 +489,7 @@ public final class RoomDao {
                     connection.rollback();
                     throw new IllegalArgumentException("仅房主可以注销未关闭的房间。");
                 }
+                // 先收集附件信息，数据库提交后由服务层清理文件，避免回滚后消息指向已删除的文件。
                 List<Integer> msgIds = new ArrayList<>();
                 List<Attachment> attachments = new ArrayList<>();
                 String selectSql = "SELECT rm.MSG_ID, a.STORAGE_KEY, a.FILE_NAME, a.FILE_BYTES, a.MEDIA_TYPE "
@@ -533,6 +537,7 @@ public final class RoomDao {
                     deleteReads.setString(1, roomNo);
                     deleteReads.executeUpdate();
                 }
+                // 保留房间号和关闭状态，旧链接才能区分房间已注销和房间不存在。
                 try (PreparedStatement closeRoom = connection.prepareStatement(
                         "UPDATE T_ROOM SET ROOM_STATUS = ? WHERE ROOM_NO = ?")) {
                     closeRoom.setString(1, RoomStatus.CLOSED.name());
@@ -695,6 +700,7 @@ public final class RoomDao {
                 update.setInt(4, msgId);
                 if (update.executeUpdate() > 0) return;
             }
+            // 更新数为零也可能是已有游标更靠后。确认记录缺失后再插入，避免迟到的请求覆盖进度。
             boolean exists;
             try (PreparedStatement query = connection.prepareStatement(
                     "SELECT LAST_READ_ID FROM T_ROOM_READ WHERE ROOM_NO = ? AND ACCOUNT = ?")) {

@@ -53,6 +53,7 @@ public class MessageViewServlet extends BaseServlet {
     private boolean prepareRoomView(HttpServletRequest request, HttpServletResponse response,
                                     String account, String view, boolean fragment) throws SQLException, IOException {
         String roomNo = Room.normalizeRoomNo(request.getParameter("room"));
+        // 成员、点赞和撤回查询共用此处的访问检查，进入各视图分支前先确认查看者有权访问。
         AccessResult access = services.rooms().checkAccess(roomNo, account);
         if (!access.isAllowed()) {
             String homeUrl = request.getContextPath() + "/chatForm.jsp";
@@ -81,6 +82,7 @@ public class MessageViewServlet extends BaseServlet {
             response.setHeader("Refresh", "10");
             prepareUsers(request, roomNo, room, account);
         } else {
+            // 仅首次定位搜索结果时使用 jump，后续翻页和轮询继续沿用各自的游标。
             Integer jumpId = fragment ? null : parseJump(request.getParameter("jump"));
             MessagePage page;
             try {

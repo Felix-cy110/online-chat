@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+/** 一条搜索结果，通过房间号和消息编号定位原消息。 */
 public final class SearchHit {
     private final int msgId;
     private final String roomNo;
@@ -38,6 +39,7 @@ public final class SearchHit {
     public String getAttachmentName() { return attachmentName; }
     public Instant getSentAt() { return sentAt; }
 
+    /** 搜索前根据查看者权限收集的会话信息，私聊使用对方姓名作为显示名称。 */
     public static final class Channel {
         private final String roomNo;
         private final String type;
@@ -54,6 +56,7 @@ public final class SearchHit {
         public String getName() { return name; }
     }
 
+    /** 按消息编号倒序排列的只读结果页，存在更早的匹配项时 hasMore 为真。 */
     public static final class SearchPage {
         private final List<SearchHit> hits;
         private final boolean hasMore;

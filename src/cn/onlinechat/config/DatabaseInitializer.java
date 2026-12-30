@@ -14,10 +14,12 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 
+/** 启动时准备 Access 数据库，按表补齐旧库缺少的结构，保留已有表和用户数据。 */
 final class DatabaseInitializer {
     String initialize(Path directory, String seed) throws IOException, SQLException, ClassNotFoundException {
         Files.createDirectories(directory);
         File databaseFile = directory.resolve("school.mdb").toFile();
+        // 只有首次创建数据库时才读取随应用部署的样例库，重新部署时沿用数据目录里的文件。
         if (!databaseFile.exists()) {
             if (seed != null && new File(seed).isFile()) {
                 Files.copy(new File(seed).toPath(), databaseFile.toPath());
@@ -57,6 +59,7 @@ final class DatabaseInitializer {
                     + "ACCOUNT TEXT(40) NOT NULL, REQ_STATUS TEXT(16) NOT NULL, "
                     + "REQUESTED_AT DATETIME NOT NULL, HANDLED_AT DATETIME, "
                     + "CONSTRAINT PK_T_ROOM_REQUEST PRIMARY KEY (ROOM_NO, ACCOUNT))");
+            // 旧版公共消息没有房间关联。仅自定义房间和私聊在此表登记消息归属。
             createIfMissing(connection, "T_ROOM_MESSAGE", "CREATE TABLE T_ROOM_MESSAGE (MSG_ID LONG NOT NULL, "
                     + "ROOM_NO TEXT(16) NOT NULL, CONSTRAINT PK_T_ROOM_MESSAGE PRIMARY KEY (MSG_ID))");
             createIfMissing(connection, "T_DM", "CREATE TABLE T_DM (DM_NO TEXT(16) NOT NULL, "
@@ -79,6 +82,7 @@ final class DatabaseInitializer {
             createIfMissing(connection, "T_AVATAR", "CREATE TABLE T_AVATAR (ACCOUNT TEXT(40) NOT NULL, "
                     + "AVATAR_KEY TEXT(36) NOT NULL, UPDATED_AT DATETIME NOT NULL, "
                     + "CONSTRAINT PK_T_AVATAR PRIMARY KEY (ACCOUNT))");
+            // 每次启动只补齐缺失的演示账号，保留已有账号自行修改的密码和姓名。
             insertDemoUserIfMissing(connection, "0001", "123456", "李方");
             insertDemoUserIfMissing(connection, "0002", "123456", "王伟");
             insertDemoUserIfMissing(connection, "chenyang", "123456", "陈阳");

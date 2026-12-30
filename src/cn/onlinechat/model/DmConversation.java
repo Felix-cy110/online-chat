@@ -4,6 +4,10 @@ import cn.onlinechat.utils.TextUtils;
 
 import java.time.Instant;
 
+/**
+ * 从当前查看者角度描述私聊。userA、userB 按账号固定排序，
+ * peerAccount 和 peerName 随查看者变化，始终指向对方。
+ */
 public final class DmConversation {
     private final String dmNo;
     private final String userA;

@@ -2,6 +2,7 @@ package cn.onlinechat.model;
 
 import cn.onlinechat.utils.TextUtils;
 
+/** 账号基本信息和可选的扩展资料。未填写的扩展字段统一为空字符串，便于表单回显和校验。 */
 public final class Profile {
     private final String account;
     private final String name;

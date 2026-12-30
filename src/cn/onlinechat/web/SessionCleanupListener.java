@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
+/** 跟踪容器会话，供重新登录时注销旧会话，并在会话销毁时回收未完成的上传任务。 */
 @WebListener
 public class SessionCleanupListener implements HttpSessionListener {
     private static final ConcurrentMap<String, HttpSession> ACTIVE_SESSIONS = new ConcurrentHashMap<>();
@@ -46,6 +47,7 @@ public class SessionCleanupListener implements HttpSessionListener {
         Customer customer = (Customer) event.getSession().getAttribute("customer");
         ApplicationConfig services = AppContextListener.services(event.getSession().getServletContext());
         if (customer != null && services != null) {
+            // 同一账号可能已有新会话或通过凭证恢复了其他会话，这里只解除被销毁的这一条绑定。
             services.presence().leave(event.getSession().getId());
         }
     }

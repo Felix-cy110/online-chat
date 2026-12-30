@@ -5,6 +5,7 @@ import cn.onlinechat.utils.TextUtils;
 
 import java.time.Instant;
 
+/** 公共聊天室、自定义房间及私聊共用的房间信息。只有自定义房间有房主。 */
 public final class Room {
     public static final String PUBLIC_NO = "public";
     public static final String DM_PREFIX = "dm_";
@@ -51,11 +52,13 @@ public final class Room {
     public String getAnnouncement() { return announcement; }
     public String getPeerAccount() { return peerAccount; }
 
+    // 兼容没有 room 参数的聊天入口。申请加入时空值另有含义，应保留用户的原始输入。
     public static String normalizeRoomNo(String roomNo) {
         String trimmed = TextUtils.trimToEmpty(roomNo);
         return trimmed.isEmpty() ? PUBLIC_NO : trimmed;
     }
 
+    // 前缀只用于区分会话类型，参与者身份还需在访问检查时确认。
     public static boolean isDmNo(String roomNo) {
         return roomNo != null && roomNo.startsWith(DM_PREFIX);
     }

@@ -3,6 +3,7 @@ package cn.onlinechat.model;
 import java.util.Locale;
 import java.util.UUID;
 
+/** 消息附件的元数据。磁盘文件用 UUID 定位，原始文件名用于聊天展示和下载。 */
 public final class Attachment {
     private final String key;
     private final String name;

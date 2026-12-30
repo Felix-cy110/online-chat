@@ -39,6 +39,7 @@ public final class ApplicationConfig {
     private final AttachmentService attachments;
     private final AvatarService avatars;
 
+    /** 数据库和上传文件共用此目录。部署时可通过系统属性 onlinechat.dataDir 指定持久化位置。 */
     public static Path dataDirectory() {
         return Paths.get(System.getProperty("onlinechat.dataDir",
                 Paths.get(System.getProperty("user.home"), ".online-chat").toString()));
@@ -56,6 +57,7 @@ public final class ApplicationConfig {
         RoomDao roomDao = new RoomDao(jdbcUrl);
         DmDao dmDao = new DmDao(jdbcUrl);
         MessageDao messageDao = new MessageDao(jdbcUrl);
+        // 临时通知与持久消息共用递增编号，所有会写入这两类消息的服务必须共用同一个状态对象。
         ChatState state = new ChatState(messageDao);
 
         customers = new CustomerServiceImpl(customerDao);
